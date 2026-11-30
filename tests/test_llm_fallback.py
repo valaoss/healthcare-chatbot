@@ -58,7 +58,7 @@ def backups(monkeypatch):
         monkeypatch.setattr(llm, "_backups", lambda: providers)
         sent = []
 
-        def call(provider, msgs, temperature, json_mode=False):
+        def call(provider, msgs, temperature, json_mode=False, timeout=45):
             sent.append((provider["name"], msgs))
             r = replies[provider["name"]]
             if isinstance(r, Exception):

@@ -6,6 +6,7 @@ is used only when Gemini has no key or its free quota is used up (set NVIDIA_API
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from enum import Enum
@@ -200,13 +201,25 @@ def _client() -> genai.Client:
         if not key:
             raise MissingKeyError("GEMINI_API_KEY is not set")
         # v1beta is needed for system instructions and JSON schema output
-        _CLIENT = genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta"))
+        # No SDK-internal retries and a request timeout: a model that is out of quota or slow
+        # must fail fast so that the next model (or the backup provider) can answer.
+        _CLIENT = genai.Client(api_key=key, http_options=types.HttpOptions(
+            api_version="v1beta", timeout=60_000, retry_options=types.HttpRetryOptions(attempts=1)))
     return _CLIENT
 
 
+_RETRY_ALL_AT = 0.0  # when every model is exhausted, do not try Gemini again before this time
+
+
 def _generate(contents, config):
-    """Call Gemini, switching to the next model when one is out of quota or unavailable."""
-    candidates = [m for m in FALLBACK_MODELS if m not in _EXHAUSTED] or list(FALLBACK_MODELS)
+    """Call Gemini, switching to the next model when one is out of quota, slow or unavailable."""
+    global _RETRY_ALL_AT
+    candidates = [m for m in FALLBACK_MODELS if m not in _EXHAUSTED]
+    if not candidates:
+        if time.time() < _RETRY_ALL_AT:
+            raise QuotaError("all Gemini models are out of free quota")
+        _EXHAUSTED.clear()  # quotas may have reset: try them all again
+        candidates = list(FALLBACK_MODELS)
     last_err = None
     for model in candidates:
         try:
@@ -217,6 +230,14 @@ def _generate(contents, config):
             if e.code != 503:  # 503 = temporarily busy, may work again on the next message
                 _EXHAUSTED.add(model)
             last_err = e
+        except MissingKeyError:
+            raise
+        except Exception as e:  # timeout / connection problem -> try the next model
+            if "timeout" not in type(e).__name__.lower() and not isinstance(e, OSError):
+                raise
+            last_err = e
+    if all(m in _EXHAUSTED for m in FALLBACK_MODELS):
+        _RETRY_ALL_AT = time.time() + 600
     raise QuotaError(str(last_err))
 
 
@@ -259,7 +280,7 @@ def _backups():
     return [p for p in BACKUPS if _key(p["keys"])]
 
 
-def _backup_call(provider, messages, temperature: float, json_mode: bool = False) -> str:
+def _backup_call(provider, messages, temperature: float, json_mode: bool = False, timeout: int = 45) -> str:
     """messages: OpenAI-style [{'role': 'system'|'user'|'assistant', 'content': str}]."""
     name = provider["name"]
     last = None
@@ -272,7 +293,7 @@ def _backup_call(provider, messages, temperature: float, json_mode: bool = False
             headers={"Authorization": f"Bearer {_key(provider['keys'])}", "Content-Type": "application/json",
                      "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=180 if json_mode else 60) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 429:
@@ -384,7 +405,7 @@ def triage(messages, lang: str = "en") -> dict:
         schema = json.dumps(Triage.model_json_schema())
         raw = _backup_call(provider, [{"role": "user", "content": prompt + "\nReply ONLY with a JSON object "
                            f"that matches this JSON schema (urgency must be one of the enum values):\n{schema}"}],
-                           0.1, json_mode=True)
+                           0.1, json_mode=True, timeout=180)  # the detailed assessment is long
         return Triage.model_validate(_json_from(raw))
 
     return _with_backup(gemini, backup).model_dump(mode="json")
