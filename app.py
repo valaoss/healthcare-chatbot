@@ -35,7 +35,7 @@ with st.sidebar:
     speak = st.toggle(t["voice_reply"], value=False)
     st.divider()
     st.caption(t["disclaimer"])
-    st.caption(f"Model: `{llm.MODEL}`")
+    st.caption(f"Model: `{llm.LAST_MODEL}`")
 
 # ---------------- header ----------------
 st.title("🩺 " + t["title"])

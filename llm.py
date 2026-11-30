@@ -209,11 +209,12 @@ def _client() -> genai.Client:
 
 
 _RETRY_ALL_AT = 0.0  # when every model is exhausted, do not try Gemini again before this time
+LAST_MODEL = MODEL    # the model that produced the most recent answer (shown in the sidebar)
 
 
 def _generate(contents, config):
     """Call Gemini, switching to the next model when one is out of quota, slow or unavailable."""
-    global _RETRY_ALL_AT
+    global _RETRY_ALL_AT, LAST_MODEL
     candidates = [m for m in FALLBACK_MODELS if m not in _EXHAUSTED]
     if not candidates:
         if time.time() < _RETRY_ALL_AT:
@@ -223,7 +224,9 @@ def _generate(contents, config):
     last_err = None
     for model in candidates:
         try:
-            return _client().models.generate_content(model=model, contents=contents, config=config)
+            resp = _client().models.generate_content(model=model, contents=contents, config=config)
+            LAST_MODEL = model
+            return resp
         except errors.APIError as e:
             if e.code not in (404, 429, 500, 502, 503, 504):
                 raise
@@ -309,6 +312,8 @@ def _backup_call(provider, messages, temperature: float, json_mode: bool = False
             continue
         text = (data["choices"][0]["message"].get("content") or "").strip()
         if text:
+            global LAST_MODEL
+            LAST_MODEL = f"{name}: {model}"
             return text
         last = RuntimeError(f"{name} model {model} returned an empty answer")
     raise last
