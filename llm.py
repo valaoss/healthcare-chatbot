@@ -32,7 +32,7 @@ MODEL = os.getenv("GEMINI_MODEL") or _secret("GEMINI_MODEL") or "gemini-2.5-flas
 # The free tier gives each model its own small daily quota. When one model's quota is
 # used up (HTTP 429) or a model is not available (404), the next one is tried.
 FALLBACK_MODELS = [m for m in dict.fromkeys(
-    [MODEL, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])]
+    [MODEL, "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.1-flash-lite"])]
 READY_TAG = "[READY]"
 LANG_NAME = {"tr": "Turkish", "en": "English"}
 
@@ -225,9 +225,9 @@ def _generate(contents, config):
         try:
             return _client().models.generate_content(model=model, contents=contents, config=config)
         except errors.APIError as e:
-            if e.code not in (404, 429, 503):
+            if e.code not in (404, 429, 500, 502, 503, 504):
                 raise
-            if e.code != 503:  # 503 = temporarily busy, may work again on the next message
+            if e.code in (404, 429):  # 5xx = busy or too slow right now, may work on the next message
                 _EXHAUSTED.add(model)
             last_err = e
         except MissingKeyError:
@@ -359,8 +359,9 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
     system = CHAT_PROMPT.format(language=LANG_NAME[lang], tag=READY_TAG)
 
     def gemini():
-        config = types.GenerateContentConfig(system_instruction=system, temperature=0.4,
-                                             response_mime_type="application/json", response_schema=Turn)
+        config = types.GenerateContentConfig(
+            system_instruction=system, temperature=0.4, response_mime_type="application/json",
+            response_schema=Turn, http_options=types.HttpOptions(timeout=20_000))  # a question must be quick
         for _ in range(2):  # weaker fallback models sometimes return an empty answer: ask once more
             result = _parse_turn(_generate(_to_contents(messages), config).text)
             if result[0]:
