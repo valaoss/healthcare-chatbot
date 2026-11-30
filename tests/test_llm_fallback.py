@@ -1,0 +1,119 @@
+"""Offline tests for the model fallback used when the free Gemini quota runs out."""
+
+from types import SimpleNamespace
+
+import pytest
+from google.genai import errors
+
+import llm
+
+
+def _api_error(code):
+    return errors.APIError(code, {"error": {"code": code, "message": "test", "status": "TEST"}})
+
+
+class FakeClient:
+    """Fails with the given HTTP code for the listed models, succeeds for the others."""
+
+    def __init__(self, failing):
+        self.failing = failing
+        self.calls = []
+        self.models = SimpleNamespace(generate_content=self._generate)
+
+    def _generate(self, model, contents, config):
+        self.calls.append(model)
+        if model in self.failing:
+            raise _api_error(self.failing[model])
+        return SimpleNamespace(text=f"answer from {model}")
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    def install(failing):
+        client = FakeClient(failing)
+        monkeypatch.setattr(llm, "_client", lambda: client)
+        monkeypatch.setattr(llm, "_EXHAUSTED", set())
+        return client
+    return install
+
+
+def test_switches_to_next_model_on_quota_error(fake):
+    first, second = llm.FALLBACK_MODELS[:2]
+    client = fake({first: 429})
+    reply, _ = llm.chat([{"role": "user", "content": "hi"}], "en")
+    assert reply == f"answer from {second}"
+    # the exhausted model is skipped on the next call
+    llm.chat([{"role": "user", "content": "hi"}], "en")
+    assert client.calls == [first, second, second]
+
+
+NV = {"name": "NVIDIA", "keys": ("NVIDIA_API_KEY",)}
+MI = {"name": "Mistral", "keys": ("MISTRAL_API_KEY",)}
+
+
+@pytest.fixture
+def backups(monkeypatch):
+    """Install fake backup providers; `replies` maps provider name -> reply or exception."""
+    def install(providers, replies):
+        monkeypatch.setattr(llm, "_backups", lambda: providers)
+        sent = []
+
+        def call(provider, msgs, temperature, json_mode=False):
+            sent.append((provider["name"], msgs))
+            r = replies[provider["name"]]
+            if isinstance(r, Exception):
+                raise r
+            return r
+        monkeypatch.setattr(llm, "_backup_call", call)
+        return sent
+    return install
+
+
+def test_all_models_exhausted_raises_quota_error(fake, backups):
+    fake({m: 429 for m in llm.FALLBACK_MODELS})
+    backups([], {})
+    with pytest.raises(llm.QuotaError):
+        llm.chat([{"role": "user", "content": "hi"}], "en")
+
+
+def test_backup_used_when_gemini_quota_is_gone(fake, backups):
+    fake({m: 429 for m in llm.FALLBACK_MODELS})
+    sent = backups([NV, MI], {"NVIDIA": "How old are you?", "Mistral": "unused"})
+    reply, ready = llm.chat([{"role": "user", "content": "hi"}], "en")
+    assert reply == "How old are you?" and not ready
+    name, msgs = sent[0]
+    assert name == "NVIDIA" and msgs[0]["role"] == "system" and msgs[-1]["content"] == "hi"
+
+
+def test_next_backup_used_when_first_fails(fake, backups):
+    fake({m: 429 for m in llm.FALLBACK_MODELS})
+    sent = backups([NV, MI], {"NVIDIA": llm.QuotaError("busy"), "Mistral": "Your age?"})
+    assert llm.chat([{"role": "user", "content": "hi"}], "en")[0] == "Your age?"
+    assert [s[0] for s in sent] == ["NVIDIA", "Mistral"]
+
+
+def test_all_backups_fail_raises_last_error(fake, backups):
+    fake({m: 429 for m in llm.FALLBACK_MODELS})
+    backups([NV, MI], {"NVIDIA": llm.QuotaError("x"), "Mistral": RuntimeError("no plan")})
+    with pytest.raises(RuntimeError, match="no plan"):
+        llm.chat([{"role": "user", "content": "hi"}], "en")
+
+
+def test_backup_triage_is_validated_even_with_code_fences(fake, backups):
+    fake({m: 429 for m in llm.FALLBACK_MODELS})
+    payload = {"summary": "s", "possible_conditions": [{"name": "Cold", "likelihood": "high", "reason": "r"}],
+               "urgency": "HOME_CARE", "department": "Family Medicine",
+               "home_care_advice": ["rest"], "warning_signs": ["high fever"]}
+    backups([NV], {"NVIDIA": "```json\n" + __import__("json").dumps(payload) + "\n```"})
+    assert llm.triage([{"role": "user", "content": "runny nose"}], "en")["urgency"] == "HOME_CARE"
+
+
+def test_key_names_are_case_insensitive(monkeypatch):
+    monkeypatch.setenv("Nvdia_API_KEY", "abc")
+    assert llm._key(("NVIDIA_API_KEY", "NVDIA_API_KEY")) == "abc"
+
+
+def test_other_errors_are_not_swallowed(fake):
+    fake({llm.FALLBACK_MODELS[0]: 400})
+    with pytest.raises(errors.APIError):
+        llm.chat([{"role": "user", "content": "hi"}], "en")
