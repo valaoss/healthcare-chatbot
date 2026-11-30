@@ -11,7 +11,7 @@ TEXT = {
         "finish": "📋 Değerlendirmeyi bitir ve sonucu göster",
         "greeting": "Merhaba! Ben bir ön değerlendirme asistanıyım. Lütfen şikâyetinizi kısaca anlatın "
                     "(ör. \"3 gündür boğazım ağrıyor ve ateşim var\").",
-        "input": "Şikâyetinizi veya cevabınızı yazın...",
+        "input": "Yazın veya mikrofona basıp konuşun...",
         "thinking": "Düşünüyorum...",
         "analyzing": "Değerlendirme hazırlanıyor...",
         "emergency_title": "🚨 ACİL DURUM BELİRTİSİ — HEMEN 112'Yİ ARAYIN",
@@ -47,7 +47,6 @@ TEXT = {
                  "sıfırlanır; yarın tekrar deneyin veya `.env` dosyasına başka bir API anahtarı yazın. "
                  "Kırmızı bayrak (112) kontrolü kotadan bağımsız çalışmaya devam eder.",
         "generated": "Oluşturulma",
-        "voice_input": "🎤 Sesli yanıt verin (isteğe bağlı)",
         "voice_reply": "🔊 Cevapları sesli oku",
         "transcribing": "Ses yazıya çevriliyor...",
         "voice_empty": "Ses anlaşılamadı. Lütfen tekrar kaydedin veya yazın.",
@@ -64,7 +63,7 @@ TEXT = {
         "finish": "📋 Finish assessment and show result",
         "greeting": "Hello! I am a pre-assessment assistant. Please briefly describe your complaint "
                     "(e.g. \"My throat has been sore for 3 days and I have a fever\").",
-        "input": "Type your complaint or answer...",
+        "input": "Type, or press the microphone and speak...",
         "thinking": "Thinking...",
         "analyzing": "Preparing assessment...",
         "emergency_title": "🚨 EMERGENCY WARNING SIGN — CALL 112 NOW",
@@ -100,7 +99,6 @@ TEXT = {
                  "every day; try again tomorrow or put another API key in the `.env` file. "
                  "The red-flag (112) check keeps working without the AI.",
         "generated": "Generated",
-        "voice_input": "🎤 Answer by voice (optional)",
         "voice_reply": "🔊 Read answers aloud",
         "transcribing": "Transcribing your voice...",
         "voice_empty": "Could not understand the recording. Please record again or type.",

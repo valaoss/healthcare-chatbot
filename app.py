@@ -21,7 +21,6 @@ def reset():
     st.session_state.flags = []        # red-flag categories seen in this session
     st.session_state.ready = False     # bot says it has enough information
     st.session_state.result = None     # final triage dict
-    st.session_state.voice_n = st.session_state.get("voice_n", 0) + 1  # new key = empty recorder
 
 
 if "messages" not in st.session_state:
@@ -155,25 +154,21 @@ def handle(prompt):
     st.session_state.say = msgs[-1]["content"]  # read aloud after the rerun (if enabled)
 
 
-if st.session_state.result is None:
-    audio = st.audio_input(t["voice_input"], key=f"voice_{st.session_state.voice_n}")
-    if audio is not None:
-        st.session_state.voice_n += 1  # clear the recorder for the next answer
+# the chat box has a small microphone button: the user can type or record an answer
+if sent := st.chat_input(t["input"], accept_audio=True, disabled=st.session_state.result is not None):
+    text = (sent.text or "").strip()
+    if not text and sent.audio is not None:
         try:
             with st.spinner(t["transcribing"]):
-                spoken = llm.transcribe(audio.getvalue(), lang, audio.type or "audio/wav")
+                text = llm.transcribe(sent.audio.getvalue(), lang, sent.audio.type or "audio/wav")
+            if not text:
+                st.session_state.error = t["voice_empty"]
         except llm.MissingKeyError:
-            spoken, st.session_state.error = None, t["no_key"]
+            st.session_state.error = t["no_key"]
         except Exception:
-            spoken, st.session_state.error = None, t["voice_error"]
-        if spoken:
-            handle(spoken)
-        elif spoken is not None:
-            st.session_state.error = t["voice_empty"]
-        st.rerun()
-
-if prompt := st.chat_input(t["input"], disabled=st.session_state.result is not None):
-    handle(prompt)
+            st.session_state.error = t["voice_error"]
+    if text:
+        handle(text)
     st.rerun()
 
 # read the newest assistant message aloud with the browser's built-in speech synthesis
