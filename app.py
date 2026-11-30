@@ -243,7 +243,10 @@ if err := st.session_state.pop("error", None):
     st.error(err)
 
 # ---------------- finish & result ----------------
-if st.session_state.messages and st.session_state.result is None:
+# the button appears only at the end: when the bot is done (or a red flag was raised); after many
+# questions it is offered anyway so the user is never stuck
+asked = sum(m["role"] == "user" for m in st.session_state.messages)
+if st.session_state.result is None and (st.session_state.ready or asked >= 12):
     with st.container(horizontal=True, horizontal_alignment="center"):
         finish = st.button(t["finish"], type="primary", width="content")
     if finish:
