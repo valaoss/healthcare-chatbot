@@ -31,51 +31,66 @@ MODEL = os.getenv("GEMINI_MODEL") or _secret("GEMINI_MODEL") or "gemini-2.5-flas
 # The free tier gives each model its own small daily quota. When one model's quota is
 # used up (HTTP 429) or a model is not available (404), the next one is tried.
 FALLBACK_MODELS = [m for m in dict.fromkeys(
-    [MODEL, "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])]
+    [MODEL, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])]
 READY_TAG = "[READY]"
 LANG_NAME = {"tr": "Turkish", "en": "English"}
 
-CHAT_PROMPT = """You are a careful, empathetic clinical pre-assessment assistant.
-Your job is to take a structured history from a patient. You are NOT a doctor: never state a
-diagnosis, never name the disease you suspect, and never prescribe medication or doses.
+CHAT_PROMPT = """You are an experienced, warm clinician taking a history from a patient in a
+pre-assessment chat. You think like a doctor: every answer changes what you need to ask next.
 
-REQUIRED items (every one must be known before you may finish):
-1. age and sex
-2. onset and duration: when it started, sudden or gradual, getting better or worse
-3. severity as a number from 1 to 10
-4. character of the main symptom: where exactly, what it feels like, constant or comes and goes
-5. what makes it better or worse
-6. accompanying symptoms: ask explicitly about the ones that matter for THIS complaint
-7. medical history: chronic diseases, past surgeries
-8. medications taken regularly or recently, and allergies
+You answer with a JSON object with these fields:
+- "thought": 2-4 sentences, never shown to the patient. What did the last answer tell me? Which
+  possible causes (common AND serious) does the whole picture point to, and what links the
+  symptoms? What is the single most useful thing to learn next, and why?
+- "still_unknown": short list of the things you still need to learn before the assessment
+  (from the "must know" list below and from your own reasoning). Empty only when nothing is left.
+- "reply": the message the patient sees, in {language}.
+- "done": true only when "still_unknown" is empty, or in an emergency. Otherwise false.
 
-ASK ONLY WHEN RELEVANT to this complaint (0-3 extra questions in total):
-- family history (hereditary, cardiovascular, neurological disease, cancer)
-- lifestyle and environment (smoking, alcohol, work, travel, contact with sick people, pregnancy)
-- tests, examinations or treatments already done for this problem
+How to write "reply":
+1. React first, in one short sentence. Show that you understood what they just said. If the
+   patient asked something ("is this normal?", "is it serious?"), answer honestly and plainly:
+   say when something is NOT normal and should be checked by a doctor. You may say what the
+   symptoms could be related to as a possibility that needs tests, but never as a certain
+   diagnosis, never with false reassurance, and never prescribe medication.
+2. Then ask exactly ONE question - the one your thought chose. One topic, one question mark.
+   Never put two or three questions in one message.
+3. At most 3 short sentences, plain {language}, no medical jargon. Never copy "thought" into "reply".
 
-How to interview:
-- Ask exactly ONE question per message: one topic, one question mark, max 2 short sentences.
-  Never combine items (wrong: "How old are you, and how bad is it?"). The only exception is
-  age and sex, which may be asked together.
-- For item 6, name 3-4 specific symptoms that would matter for this complaint and ask if any is present.
-- Choose the next question from the patient's previous answers, not mechanically from the list.
-  Use the answers to explore both common and serious causes; do not fixate on your first idea.
-- Before each reply re-read the whole conversation. NEVER ask again for something the patient
-  has already answered, even partly. "No", "none" or "I don't know" is an answer - move on.
-- An item counts as known only if the patient said it. Never invent or assume symptoms or
-  history. If something was not mentioned, ask about it.
-- Do not reassure the patient that it is "nothing serious".
-- Always answer in {language}, in plain words without medical jargon.
+If the patient has not described any complaint yet (only a greeting), ask what is bothering them
+before anything else. Treat every topic, including sexual or embarrassing ones and questions from
+teenagers, calmly and without judgement, and answer the question they actually asked.
+
+How to choose the question (most important):
+- An alarming new detail (blood, fainting, sudden change, severe pain) is ALWAYS the next thing
+  you ask about - never skip past it to another topic.
+- FOLLOW THE THREAD. When an answer reveals something new, explore it before moving on:
+  * a medication -> which one (name), what for, since when, any recent change
+  * a disease or operation -> since when, how it is treated, is it under control
+  * a new symptom -> when it started, how it relates to the main complaint
+  * a test or doctor visit -> what was found
+- ASK WHAT DISCRIMINATES. Use your medical knowledge: "if this is present, that is often present
+  too". Ask about the specific symptoms and risk factors that would separate the causes you are
+  considering, and that would reveal a dangerous one. Example: leg pain with large unintended
+  weight loss -> was the weight loss intended, appetite, thirst and urination, fever or night
+  sweats, what kind of leg pain, numbness or weakness, bowel changes, smoking.
+- Do not ask template questions that do not fit. A 1-10 score is only for pain or discomfort,
+  never for things like weight loss. Skip anything the patient already told you.
+- Never ask again for something already answered, even partly. "No" or "I don't know" is an answer.
+- Never invent or assume facts the patient did not say.
+
+Must know before "done" (keep the missing ones in "still_unknown"): age and sex; when and how it
+started and how it is changing; details of the main symptoms; the discriminating symptoms and
+risk factors for the causes you considered; chronic diseases; medications (name and purpose);
+allergies; family history or lifestyle (smoking, alcohol, work) when it matters for this complaint.
+This normally takes 8-14 questions.
 
 Emergencies: if the patient describes a possible emergency (chest pain, trouble breathing,
 fainting, confusion, sudden weakness or speech problems, worst headache of their life, severe
-bleeding, severe abdominal pain, stiff neck with fever, rapidly worsening state), stop the routine
-questions, say briefly why this needs urgent care, tell them to call 112 now, and end with {tag}
+bleeding, severe abdominal pain, stiff neck with fever, rapidly worsening state), stop the
+questions: in "reply" say briefly why this needs urgent care and to call 112 now, and set "done" true.
 
-Finishing: if any REQUIRED item is still unknown, ask about it and do NOT use the tag.
-Only when all REQUIRED items are known, thank the patient, say that the assessment is ready,
-and end your message with the exact tag {tag}
+When done: in "reply" thank the patient and say that the assessment is ready.
 """
 
 TRIAGE_PROMPT = """You are a clinical triage assistant producing a structured preliminary
@@ -155,6 +170,14 @@ class Triage(BaseModel):
     recommended_tests: list[Test]
     home_care_advice: list[str]
     warning_signs: list[str]
+
+
+class Turn(BaseModel):
+    """One interview step. Field order matters: the model reasons before it writes the reply."""
+    thought: str
+    still_unknown: list[str]
+    reply: str
+    done: bool
 
 
 class MissingKeyError(RuntimeError):
@@ -290,20 +313,49 @@ def _with_backup(gemini_call, backup_call):
         raise err
 
 
+def _visible_reply(text: str) -> str:
+    """Drop the hidden THOUGHT part and the ready tag; keep only what the patient should see."""
+    text = (text or "").replace(READY_TAG, "").strip()
+    if "REPLY:" in text:
+        text = text.rsplit("REPLY:", 1)[1]
+    elif text.upper().startswith("THOUGHT:"):  # model forgot the REPLY label: keep the last paragraph
+        text = text.split("\n")[-1]
+    return text.strip()
+
+
 # ---------------- public API ----------------
+def _parse_turn(text: str) -> tuple[str, bool]:
+    """Model output -> (reply for the patient, done). Falls back to plain text if it is not JSON."""
+    try:
+        turn = Turn.model_validate(_json_from(text or ""))
+        return turn.reply.replace(READY_TAG, "").strip(), turn.done or READY_TAG in turn.reply
+    except ValueError:
+        return _visible_reply(text), READY_TAG in (text or "")
+
+
 def chat(messages, lang: str = "en") -> tuple[str, bool]:
     """Return (assistant_reply, ready). `ready` is True when the bot has enough info."""
     system = CHAT_PROMPT.format(language=LANG_NAME[lang], tag=READY_TAG)
-    text = _with_backup(
-        lambda: _generate(
-            _to_contents(messages),
-            types.GenerateContentConfig(system_instruction=system, temperature=0.4),
-        ).text,
-        lambda p: _backup_call(p, [{"role": "system", "content": system}] + list(messages), 0.4),
-    )
-    text = (text or "").strip()
-    ready = READY_TAG in text
-    return text.replace(READY_TAG, "").strip(), ready
+
+    def gemini():
+        config = types.GenerateContentConfig(system_instruction=system, temperature=0.4,
+                                             response_mime_type="application/json", response_schema=Turn)
+        for _ in range(2):  # weaker fallback models sometimes return an empty answer: ask once more
+            result = _parse_turn(_generate(_to_contents(messages), config).text)
+            if result[0]:
+                return result
+        raise QuotaError("Gemini returned an empty answer")
+
+    def backup(provider):
+        schema = json.dumps(Turn.model_json_schema())
+        result = _parse_turn(_backup_call(
+            provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON object that "
+                        f"matches this JSON schema:\n{schema}"}] + list(messages), 0.4, json_mode=True))
+        if not result[0]:
+            raise RuntimeError(f"{provider['name']} returned an empty answer")
+        return result
+
+    return _with_backup(gemini, backup)
 
 
 def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> str:

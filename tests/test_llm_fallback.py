@@ -127,3 +127,18 @@ def test_transcribe_uses_model_fallback(fake):
     client = fake({first: 429})
     assert llm.transcribe(b"RIFF....", "tr") == f"answer from {second}"
     assert client.calls == [first, second]
+
+
+def test_hidden_thought_is_not_shown_to_patient():
+    raw = "THOUGHT: weight loss plus thirst, ask about urination.\nREPLY: Çok su içiyor musunuz? [READY]"
+    assert llm._visible_reply(raw) == "Çok su içiyor musunuz?"
+    assert llm._visible_reply("Kaç yaşındasınız?") == "Kaç yaşındasınız?"
+    assert llm._visible_reply("THOUGHT: x\nKaç yaşındasınız?") == "Kaç yaşındasınız?"
+
+
+def test_structured_turn_is_parsed():
+    raw = '{"thought": "ask about thirst", "still_unknown": ["medications"], "reply": "Çok su içiyor musunuz?", "done": false}'
+    assert llm._parse_turn(raw) == ("Çok su içiyor musunuz?", False)
+    done = '```json\n{"thought": "t", "still_unknown": [], "reply": "Hazır.", "done": true}\n```'
+    assert llm._parse_turn(done) == ("Hazır.", True)
+    assert llm._parse_turn("Kaç yaşındasınız?") == ("Kaç yaşındasınız?", False)  # plain-text fallback
