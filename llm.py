@@ -6,6 +6,7 @@ is used only when Gemini has no key or its free quota is used up (set NVIDIA_API
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -364,6 +365,15 @@ def _parse_turn(text: str) -> tuple[str, bool]:
         return _visible_reply(text), READY_TAG in (text or "")
 
 
+def _focus(reply: str, last_user: str) -> str:
+    """Keep the reply to the point: unless the patient asked something, drop every sentence that is
+    not a question (models like to add sympathy or comments before the question)."""
+    if "?" in last_user or "?" not in reply:
+        return reply
+    questions = [x for x in re.split(r"(?<=[.!?])\s+", reply.strip()) if x.endswith("?")]
+    return " ".join(questions) or reply
+
+
 def chat(messages, lang: str = "en") -> tuple[str, bool]:
     """Return (assistant_reply, ready). `ready` is True when the bot has enough info."""
     system = CHAT_PROMPT.format(language=LANG_NAME[lang], tag=READY_TAG)
@@ -387,7 +397,10 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
             raise RuntimeError(f"{provider['name']} returned an empty answer")
         return result
 
-    return _with_backup(gemini, backup)
+    reply, done = _with_backup(gemini, backup)
+    if not done:
+        reply = _focus(reply, messages[-1]["content"] if messages else "")
+    return reply, done
 
 
 def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> str:

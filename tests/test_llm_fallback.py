@@ -142,3 +142,12 @@ def test_structured_turn_is_parsed():
     done = '```json\n{"thought": "t", "still_unknown": [], "reply": "Hazır.", "done": true}\n```'
     assert llm._parse_turn(done) == ("Hazır.", True)
     assert llm._parse_turn("Kaç yaşındasınız?") == ("Kaç yaşındasınız?", False)  # plain-text fallback
+
+
+def test_filler_before_the_question_is_dropped():
+    r = "Baş ağrısı zorlayıcı olabilir, geçmiş olsun. Bu ağrı ne zaman başladı?"
+    assert llm._focus(r, "başım ağrıyor") == "Bu ağrı ne zaman başladı?"
+    # the patient asked something: the answer sentence is kept
+    assert llm._focus("Bu normal değildir. İştahınız nasıl?", "normal mi?") == "Bu normal değildir. İştahınız nasıl?"
+    # no question in the reply (e.g. the closing message): unchanged
+    assert llm._focus("Değerlendirme hazır.", "yok") == "Değerlendirme hazır."
