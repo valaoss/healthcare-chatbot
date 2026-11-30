@@ -47,6 +47,11 @@ TEXT = {
                  "sıfırlanır; yarın tekrar deneyin veya `.env` dosyasına başka bir API anahtarı yazın. "
                  "Kırmızı bayrak (112) kontrolü kotadan bağımsız çalışmaya devam eder.",
         "generated": "Oluşturulma",
+        "voice_input": "🎤 Sesli yanıt verin (isteğe bağlı)",
+        "voice_reply": "🔊 Cevapları sesli oku",
+        "transcribing": "Ses yazıya çevriliyor...",
+        "voice_empty": "Ses anlaşılamadı. Lütfen tekrar kaydedin veya yazın.",
+        "voice_error": "Ses yazıya çevrilemedi (ücretsiz Gemini kotası dolmuş olabilir). Lütfen yazarak devam edin.",
         "red_flags": "Tespit edilen kırmızı bayraklar",
     },
     "en": {
@@ -95,6 +100,11 @@ TEXT = {
                  "every day; try again tomorrow or put another API key in the `.env` file. "
                  "The red-flag (112) check keeps working without the AI.",
         "generated": "Generated",
+        "voice_input": "🎤 Answer by voice (optional)",
+        "voice_reply": "🔊 Read answers aloud",
+        "transcribing": "Transcribing your voice...",
+        "voice_empty": "Could not understand the recording. Please record again or type.",
+        "voice_error": "Could not transcribe the recording (the free Gemini quota may be used up). Please type instead.",
         "red_flags": "Detected red flags",
     },
 }

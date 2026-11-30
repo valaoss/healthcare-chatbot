@@ -3,7 +3,10 @@
 Run:  streamlit run app.py
 """
 
+import json
+
 import streamlit as st
+import streamlit.components.v1 as components
 
 import llm
 import red_flags
@@ -18,6 +21,7 @@ def reset():
     st.session_state.flags = []        # red-flag categories seen in this session
     st.session_state.ready = False     # bot says it has enough information
     st.session_state.result = None     # final triage dict
+    st.session_state.voice_n = st.session_state.get("voice_n", 0) + 1  # new key = empty recorder
 
 
 if "messages" not in st.session_state:
@@ -29,6 +33,7 @@ with st.sidebar:
                     format_func=lambda x: "🇹🇷 Türkçe" if x == "tr" else "🇬🇧 English", horizontal=True)
     t = TEXT[lang]
     st.button(t["new"], on_click=reset, use_container_width=True)
+    speak = st.toggle(t["voice_reply"], value=False)
     st.divider()
     st.caption(t["disclaimer"])
     st.caption(f"Model: `{llm.MODEL}`")
@@ -117,8 +122,8 @@ for m in st.session_state.messages:
     with st.chat_message(m["role"]):
         st.markdown(m["content"])
 
-# ---------------- new user message ----------------
-if prompt := st.chat_input(t["input"], disabled=st.session_state.result is not None):
+# ---------------- new user message (typed or spoken) ----------------
+def handle(prompt):
     msgs = st.session_state.messages
     msgs.append({"role": "user", "content": prompt})
 
@@ -138,13 +143,46 @@ if prompt := st.chat_input(t["input"], disabled=st.session_state.result is not N
         except llm.MissingKeyError:
             msgs.pop()
             st.session_state.error = t["no_key"]
+            return
         except llm.QuotaError:
             msgs.pop()
             st.session_state.error = t["quota"]
+            return
         except Exception as e:  # network errors
             msgs.pop()
             st.session_state.error = t["llm_error"].format(err=e)
+            return
+    st.session_state.say = msgs[-1]["content"]  # read aloud after the rerun (if enabled)
+
+
+if st.session_state.result is None:
+    audio = st.audio_input(t["voice_input"], key=f"voice_{st.session_state.voice_n}")
+    if audio is not None:
+        st.session_state.voice_n += 1  # clear the recorder for the next answer
+        try:
+            with st.spinner(t["transcribing"]):
+                spoken = llm.transcribe(audio.getvalue(), lang, audio.type or "audio/wav")
+        except llm.MissingKeyError:
+            spoken, st.session_state.error = None, t["no_key"]
+        except Exception:
+            spoken, st.session_state.error = None, t["voice_error"]
+        if spoken:
+            handle(spoken)
+        elif spoken is not None:
+            st.session_state.error = t["voice_empty"]
+        st.rerun()
+
+if prompt := st.chat_input(t["input"], disabled=st.session_state.result is not None):
+    handle(prompt)
     st.rerun()
+
+# read the newest assistant message aloud with the browser's built-in speech synthesis
+if (say := st.session_state.pop("say", None)) and speak:
+    components.html(
+        "<script>const u = new SpeechSynthesisUtterance(" + json.dumps(say.replace("*", "")) + ");"
+        f"u.lang = '{'tr-TR' if lang == 'tr' else 'en-US'}';"
+        "const s = (window.parent.speechSynthesis || window.speechSynthesis); s.cancel(); s.speak(u);</script>",
+        height=0)
 
 if err := st.session_state.pop("error", None):
     st.error(err)

@@ -120,3 +120,10 @@ def test_other_errors_are_not_swallowed(fake):
     fake({llm.FALLBACK_MODELS[0]: 400})
     with pytest.raises(errors.APIError):
         llm.chat([{"role": "user", "content": "hi"}], "en")
+
+
+def test_transcribe_uses_model_fallback(fake):
+    first, second = llm.FALLBACK_MODELS[:2]
+    client = fake({first: 429})
+    assert llm.transcribe(b"RIFF....", "tr") == f"answer from {second}"
+    assert client.calls == [first, second]

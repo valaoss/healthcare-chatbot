@@ -306,6 +306,16 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
     return text.replace(READY_TAG, "").strip(), ready
 
 
+def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> str:
+    """Turn a recorded voice message into text with Gemini (the backup provider has no audio)."""
+    system = ("You are a speech-to-text engine. Reply with the spoken words only, written once, "
+              f"in {LANG_NAME[lang]}. Never add comments, quotes or explanations. "
+              "If there is no clear speech, reply with an empty message.")
+    resp = _generate([types.Part.from_bytes(data=audio, mime_type=mime_type), "Transcribe this recording."],
+                     types.GenerateContentConfig(system_instruction=system, temperature=0))
+    return (resp.text or "").strip()
+
+
 def triage(messages, lang: str = "en") -> dict:
     """Return the structured triage result as a plain dict."""
     conversation = "\n".join(

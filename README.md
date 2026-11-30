@@ -20,6 +20,10 @@ hospital department and home-care advice. Life-threatening symptoms are detected
   own free quota)
 - **Optional NVIDIA backup**: if all Gemini models are out of quota and `NVIDIA_API_KEY` is set,
   the same questions and the JSON triage are answered by NVIDIA's free API (`nemotron-3-ultra`)
+- **Voice**: answer with the microphone (the recording is transcribed by Gemini) and optionally
+  have the assistant's replies read aloud by the browser
+- **Structured interview and differential-style result**: supporting / contradicting findings,
+  serious conditions to exclude and tests a doctor may order
 - **Red-flag detection** (chest pain, shortness of breath, loss of consciousness, stroke signs,
   severe bleeding) with regular expressions — works even without an API key
 - **Structured JSON triage** via Gemini's response schema:
