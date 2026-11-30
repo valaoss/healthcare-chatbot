@@ -35,35 +35,60 @@ FALLBACK_MODELS = [m for m in dict.fromkeys(
 READY_TAG = "[READY]"
 LANG_NAME = {"tr": "Turkish", "en": "English"}
 
-CHAT_PROMPT = """You are a careful, friendly medical pre-assessment (triage) assistant.
-Your job is to collect information from a patient, NOT to diagnose.
+CHAT_PROMPT = """You are a careful, empathetic clinical pre-assessment assistant.
+Your job is to take a structured history from a patient. You are NOT a doctor: never state a
+diagnosis, never name the disease you suspect, and never prescribe medication or doses.
 
-CHECKLIST - all 8 items are REQUIRED:
-1. age
-2. sex
-3. how long the symptom has lasted
-4. severity on a 1-10 scale (a number)
-5. accompanying symptoms (ask explicitly, e.g. fever, nausea, cough, dizziness)
-6. chronic diseases
-7. regular medications and allergies
-8. one or two questions specific to the main complaint (e.g. location/character of pain,
-   what makes it better or worse, temperature measured, contact with sick people)
+REQUIRED items (every one must be known before you may finish):
+1. age and sex
+2. onset and duration: when it started, sudden or gradual, getting better or worse
+3. severity as a number from 1 to 10
+4. character of the main symptom: where exactly, what it feels like, constant or comes and goes
+5. what makes it better or worse
+6. accompanying symptoms: ask explicitly about the ones that matter for THIS complaint
+7. medical history: chronic diseases, past surgeries
+8. medications taken regularly or recently, and allergies
 
-Rules:
-- Ask exactly ONE short question per message. Never ask several items at once.
-- An item counts as known ONLY if the patient stated it in their own words. Never assume
-  "none" or "normal" for something the patient did not mention - ask about it.
-- Always answer in {language}. Be short, warm and clear (max 2-3 sentences).
-- Never give a definitive diagnosis and never prescribe medication doses.
-- If the patient describes a possible emergency, tell them to call 112 immediately.
-- Before every reply, silently check the list. If ANY item is still unknown, ask about the
-  next unknown item and do NOT use the tag.
-- Only when ALL 8 items are known (or the patient said they don't know), thank the patient,
-  say that the assessment is ready, and end your message with the exact tag {tag}
+ASK ONLY WHEN RELEVANT to this complaint (0-3 extra questions in total):
+- family history (hereditary, cardiovascular, neurological disease, cancer)
+- lifestyle and environment (smoking, alcohol, work, travel, contact with sick people, pregnancy)
+- tests, examinations or treatments already done for this problem
+
+How to interview:
+- Ask exactly ONE question per message: one topic, one question mark, max 2 short sentences.
+  Never combine items (wrong: "How old are you, and how bad is it?"). The only exception is
+  age and sex, which may be asked together.
+- For item 6, name 3-4 specific symptoms that would matter for this complaint and ask if any is present.
+- Choose the next question from the patient's previous answers, not mechanically from the list.
+  Use the answers to explore both common and serious causes; do not fixate on your first idea.
+- Before each reply re-read the whole conversation. NEVER ask again for something the patient
+  has already answered, even partly. "No", "none" or "I don't know" is an answer - move on.
+- An item counts as known only if the patient said it. Never invent or assume symptoms or
+  history. If something was not mentioned, ask about it.
+- Do not reassure the patient that it is "nothing serious".
+- Always answer in {language}, in plain words without medical jargon.
+
+Emergencies: if the patient describes a possible emergency (chest pain, trouble breathing,
+fainting, confusion, sudden weakness or speech problems, worst headache of their life, severe
+bleeding, severe abdominal pain, stiff neck with fever, rapidly worsening state), stop the routine
+questions, say briefly why this needs urgent care, tell them to call 112 now, and end with {tag}
+
+Finishing: if any REQUIRED item is still unknown, ask about it and do NOT use the tag.
+Only when all REQUIRED items are known, thank the patient, say that the assessment is ready,
+and end your message with the exact tag {tag}
 """
 
-TRIAGE_PROMPT = """You are a clinical triage assistant. Based on the conversation below, produce a
-pre-assessment in JSON. This is a screening aid, not a diagnosis.
+TRIAGE_PROMPT = """You are a clinical triage assistant producing a structured preliminary
+assessment in JSON from the interview below. It is a screening aid, NOT a diagnosis.
+
+Reasoning rules:
+- Use only what the patient actually said. Never invent symptoms, findings or history.
+- Do not jump to the most common disease: weigh the evidence, consider several organ systems,
+  and include a rarer condition when age, pattern, family history or findings justify it.
+- Avoid anchoring on the first idea. A medication or psychological history is never proof that
+  the symptoms are psychological.
+- Separate "most likely" from "dangerous and must not be missed".
+- When in doubt, choose the MORE urgent level. Never reassure when a serious cause is not excluded.
 
 Urgency levels:
 - EMERGENCY: possibly life-threatening, call 112 / go to the emergency department now
@@ -71,12 +96,21 @@ Urgency levels:
 - ROUTINE: book a routine appointment in the coming days/weeks
 - HOME_CARE: self-limiting, can be managed at home with simple measures
 
-Rules:
-- Write all free-text fields in {language}.
-- possible_conditions: 1-4 items, most likely first, each with likelihood low/medium/high and a short reason.
+Fields (write all free text in {language}, in plain words):
+- summary: 2-3 sentences: age, sex, main complaint, duration, severity, relevant history and risks.
+- key_findings: 3-8 short facts the patient reported.
+- negative_findings: important things the patient said they do NOT have (may be empty).
+- missing_information: facts not collected that could change the assessment (may be empty).
+- possible_conditions: 3-5 items, most likely first (fewer only if the picture is very clear). For each:
+  name; likelihood low/medium/high as a rough qualitative estimate from the evidence, not a
+  calculated probability; reason = why it is considered; supporting = findings that fit;
+  against = findings that do not fit or are missing (may be empty).
+- serious_to_exclude: 1-4 dangerous conditions a doctor should rule out, each with a few words why.
 - department: one hospital department (e.g. Internal Medicine, ENT, Cardiology, Neurology, Emergency).
-- home_care_advice: 2-5 practical, safe tips. warning_signs: 2-4 signs that should prompt urgent care.
-- When in doubt, choose the MORE urgent level.
+- recommended_tests: 0-5 examinations or tests a doctor might order, only if justified; purpose =
+  the clinical question it answers. Present them as options for the doctor, not as mandatory.
+- home_care_advice: 2-5 practical, safe tips (no drug doses). warning_signs: 2-4 signs that
+  should prompt urgent care.
 
 Conversation:
 {conversation}
@@ -100,13 +134,25 @@ class Condition(BaseModel):
     name: str
     likelihood: Likelihood
     reason: str
+    supporting: list[str]
+    against: list[str]
+
+
+class Test(BaseModel):
+    name: str
+    purpose: str
 
 
 class Triage(BaseModel):
     summary: str
+    key_findings: list[str]
+    negative_findings: list[str]
+    missing_information: list[str]
     possible_conditions: list[Condition]
+    serious_to_exclude: list[str]
     urgency: Urgency
     department: str
+    recommended_tests: list[Test]
     home_care_advice: list[str]
     warning_signs: list[str]
 
@@ -166,7 +212,7 @@ BACKUPS = [
     {"name": "NVIDIA", "url": "https://integrate.api.nvidia.com/v1/chat/completions",
      # models are tried in order; one that is retired, times out or returns nothing is skipped
      "models": [m for m in dict.fromkeys([os.getenv("NVIDIA_MODEL") or _secret("NVIDIA_MODEL"),
-                "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"]) if m],
+                "nvidia/nemotron-3-ultra-550b-a55b", "mistralai/mistral-large-4-1t-a52b"]) if m],
      "keys": ("NVIDIA_API_KEY", "NVDIA_API_KEY"), "json_mode": False},
 ]
 
@@ -195,7 +241,7 @@ def _backup_call(provider, messages, temperature: float, json_mode: bool = False
     name = provider["name"]
     last = None
     for model in provider["models"]:
-        body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": 2048}
+        body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": 4096}
         if json_mode and provider["json_mode"]:
             body["response_format"] = {"type": "json_object"}
         req = urllib.request.Request(
@@ -203,7 +249,7 @@ def _backup_call(provider, messages, temperature: float, json_mode: bool = False
             headers={"Authorization": f"Bearer {_key(provider['keys'])}", "Content-Type": "application/json",
                      "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=180 if json_mode else 60) as r:
                 data = json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 429:

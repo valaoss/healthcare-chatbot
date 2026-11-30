@@ -20,10 +20,22 @@ def _sections(result: dict, lang: str):
     yield t["department"], [result.get("department", "-")]
     if result.get("summary"):
         yield t["summary"], [result["summary"]]
-    yield t["conditions"], [
-        f"{c['name']} ({t['likelihood'].get(c['likelihood'], c['likelihood'])}): {c['reason']}"
-        for c in result.get("possible_conditions", [])
-    ]
+    for key in ("key_findings", "negative_findings", "missing_information"):
+        if result.get(key):
+            yield t[key], result[key]
+    conditions = []
+    for c in result.get("possible_conditions", []):
+        line = f"{c['name']} ({t['likelihood'].get(c['likelihood'], c['likelihood'])}): {c['reason']}"
+        if c.get("supporting"):
+            line += f" | {t['supporting']}: " + "; ".join(c["supporting"])
+        if c.get("against"):
+            line += f" | {t['against']}: " + "; ".join(c["against"])
+        conditions.append(line)
+    yield t["conditions"], conditions
+    if result.get("serious_to_exclude"):
+        yield t["serious"], result["serious_to_exclude"]
+    if result.get("recommended_tests"):
+        yield t["tests"], [f"{x['name']}: {x['purpose']}" for x in result["recommended_tests"]]
     yield t["home_care"], result.get("home_care_advice", [])
     yield t["warning_signs"], result.get("warning_signs", [])
 

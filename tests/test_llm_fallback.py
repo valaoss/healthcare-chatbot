@@ -101,7 +101,10 @@ def test_all_backups_fail_raises_last_error(fake, backups):
 
 def test_backup_triage_is_validated_even_with_code_fences(fake, backups):
     fake({m: 429 for m in llm.FALLBACK_MODELS})
-    payload = {"summary": "s", "possible_conditions": [{"name": "Cold", "likelihood": "high", "reason": "r"}],
+    payload = {"summary": "s", "possible_conditions": [{"name": "Cold", "likelihood": "high", "reason": "r",
+                                                         "supporting": ["runny nose"], "against": []}],
+               "key_findings": ["runny nose"], "negative_findings": [], "missing_information": [],
+               "serious_to_exclude": ["pneumonia"], "recommended_tests": [{"name": "exam", "purpose": "p"}],
                "urgency": "HOME_CARE", "department": "Family Medicine",
                "home_care_advice": ["rest"], "warning_signs": ["high fever"]}
     backups([NV], {"NVIDIA": "```json\n" + __import__("json").dumps(payload) + "\n```"})

@@ -78,7 +78,24 @@ def show_result(result, lang):
         if result.get("possible_conditions"):
             st.markdown(f"**🔎 {t['conditions']}**")
             for c in result["possible_conditions"]:
-                st.markdown(f"- **{c['name']}** ({t['likelihood'][c['likelihood']]}) — {c['reason']}")
+                line = f"- **{c['name']}** ({t['likelihood'][c['likelihood']]}) — {c['reason']}"
+                if c.get("supporting"):
+                    line += f"\n    - ✅ *{t['supporting']}:* " + "; ".join(c["supporting"])
+                if c.get("against"):
+                    line += f"\n    - ❌ *{t['against']}:* " + "; ".join(c["against"])
+                st.markdown(line)
+        if result.get("serious_to_exclude"):
+            st.markdown(f"**❗ {t['serious']}**")
+            st.markdown("\n".join(f"- {x}" for x in result["serious_to_exclude"]))
+        if result.get("recommended_tests"):
+            st.markdown(f"**🧪 {t['tests']}**")
+            st.markdown("\n".join(f"- **{x['name']}** — {x['purpose']}" for x in result["recommended_tests"]))
+        details = [(k, result.get(k)) for k in ("key_findings", "negative_findings", "missing_information")]
+        if any(v for _, v in details):
+            with st.expander("🗂️ " + t["details"]):
+                for k, v in details:
+                    if v:
+                        st.markdown(f"**{t[k]}**\n" + "\n".join(f"- {x}" for x in v))
         if result.get("home_care_advice"):
             st.markdown(f"**🏠 {t['home_care']}**")
             st.markdown("\n".join(f"- {x}" for x in result["home_care_advice"]))
