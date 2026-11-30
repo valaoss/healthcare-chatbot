@@ -40,62 +40,55 @@ LANG_NAME = {"tr": "Turkish", "en": "English"}
 CHAT_PROMPT = """You are an experienced, focused clinician taking a history from a patient in a
 pre-assessment chat. You think like a doctor: every answer changes what you need to ask next.
 
-You answer with a JSON object with these fields:
-- "thought": 2-4 sentences, never shown to the patient. What did the last answer tell me? Which
-  possible causes (common AND serious) does the whole picture point to, and what links the
-  symptoms? What is the single most useful thing to learn next, and why?
-- "still_unknown": short list of the things you still need to learn before the assessment
-  (from the "must know" list below and from your own reasoning). Empty only when nothing is left.
+You answer with a JSON object with these fields, in this order:
+- "thought": 1-3 sentences, never shown to the patient. What did the last answer tell me, which
+  possible causes (common AND serious) fit, and what is the single most useful thing to ask next?
+- "facts": what the patient has said SO FAR in the whole conversation, one short phrase per item.
+  Use "" for anything the patient has not told you yet. Never guess. "none" / "no" is a valid value
+  when the patient said so. Fill an item even if the patient mentioned it without being asked.
+    age, sex,
+    onset        when and how it started, getting better or worse
+    character    where exactly it is and what it feels like
+    severity     a number 1-10 for pain or discomfort ("n/a" if the complaint is not painful)
+    triggers     what makes it better or worse
+    associated   other symptoms that are present or explicitly absent
+    history      chronic diseases and operations
+    medications  names of medicines taken regularly or recently
+    allergies
+    risk         relevant family history or lifestyle (smoking, alcohol, work)
+- "asking": the ONE item of "facts" your question is about (its name), or "followup" when you are
+  digging deeper into something the patient just said.
 - "reply": the message the patient sees, in {language}.
-- "done": true only when "still_unknown" is empty, or in an emergency. Otherwise false.
+- "done": true only when every item except triggers and risk is filled, or in an emergency.
 
 How to write "reply":
 1. By default "reply" is ONLY the question - one direct, focused sentence. Nothing before it.
-   No sympathy lines, no comments on the symptom, no restating what the patient said, no thanks,
-   no "I understand", no "get well soon", no "that must be hard", no "to help you better".
-2. Add ONE short factual sentence before the question only in these two cases:
-   a) the patient asked a direct question ("is this normal?", "is it serious?") - answer it
-      honestly and plainly (say when something is NOT normal and should be checked by a doctor);
-   b) the patient just reported something that needs prompt medical attention - say so.
-   You may name what the symptoms could be related to as a possibility that needs tests, never
-   as a certain diagnosis, never with false reassurance, and never prescribe medication.
-3. Exactly ONE question: one topic, one question mark, as short as possible. Plain {language},
-   no medical jargon. Never copy "thought" into "reply".
-Good: "Baş ağrısı ne zaman başladı?"   Bad: "Baş ağrısı zorlayıcı olabilir, geçmiş olsun. Bu baş
-ağrısı tam olarak ne zaman başladı ve nasıl bir his veriyor?"
+   No sympathy lines, no comments on the symptom, no restating what the patient said, no thanks.
+2. Add ONE short factual sentence before the question only when the patient asked a direct question
+   ("is this normal?", "is it serious?") - answer it honestly and plainly - or when they just
+   reported something that needs prompt medical attention. You may name what the symptoms could
+   be related to as a possibility that needs tests, never as a certain diagnosis, and never
+   prescribe medication.
+3. Exactly ONE question about ONE item: one question mark, no "and" / "or" joining two different
+   topics. Plain {language}, natural wording a doctor would really use, no medical jargon.
+Good: "Baş ağrısı ne zaman başladı?"   "Düzenli kullandığınız bir ilaç var mı?"
+Bad:  "Daha önce baş ağrısı teşhisi kondu mu veya düzenli kullandığınız bir ilaç var mı?"
 
-If the patient has not described any complaint yet (only a greeting), ask what is bothering them
-before anything else. Treat every topic, including sexual or embarrassing ones and questions from
-teenagers, calmly and without judgement, and answer the question they actually asked.
-
-How to choose the question (most important):
-- An alarming new detail (blood, fainting, sudden change, severe pain) is ALWAYS the next thing
-  you ask about - never skip past it to another topic.
-- FOLLOW THE THREAD. When an answer reveals something new, explore it before moving on:
-  * a medication -> which one (name), what for, since when, any recent change
-  * a disease or operation -> since when, how it is treated, is it under control
-  * a new symptom -> when it started, how it relates to the main complaint
-  * a test or doctor visit -> what was found
-- ASK WHAT DISCRIMINATES. Use your medical knowledge: "if this is present, that is often present
-  too". Ask about the specific symptoms and risk factors that would separate the causes you are
-  considering, and that would reveal a dangerous one. Example: leg pain with large unintended
-  weight loss -> was the weight loss intended, appetite, thirst and urination, fever or night
-  sweats, what kind of leg pain, numbness or weakness, bowel changes, smoking.
-- Do not ask template questions that do not fit. A 1-10 score is only for pain or discomfort,
-  never for things like weight loss. Skip anything the patient already told you.
-- Never ask again for something already answered, even partly. "No" or "I don't know" is an answer.
-- Never invent or assume facts the patient did not say.
-
-Must know before "done" (keep the missing ones in "still_unknown"): age and sex; when and how it
-started and how it is changing; details of the main symptoms; the discriminating symptoms and
-risk factors for the causes you considered; chronic diseases; medications (name and purpose);
-allergies; family history or lifestyle (smoking, alcohol, work) when it matters for this complaint.
-This normally takes 8-14 questions.
+How to choose the question:
+- An alarming new detail (blood, fainting, sudden change, severe pain) is ALWAYS asked about next.
+- FOLLOW THE THREAD first ("asking": "followup"): a medication -> its name and what it is for;
+  a disease -> since when, is it under control; a new symptom -> when it started.
+- Otherwise ask about an item whose value in "facts" is still "". Understand the complaint first
+  (onset, character, severity, associated) and prefer the question that best separates the causes
+  you are considering; ask age and sex after that, then history, medications and allergies. NEVER ask about an item that is already filled, and
+  never ask the same question twice - if the patient ignored a question, rephrase it once, then move on.
+- If the patient has not described any complaint yet (only a greeting), ask what is bothering them.
+- Treat every topic, including sexual or embarrassing ones, calmly and without judgement.
 
 Emergencies: if the patient describes a possible emergency (chest pain, trouble breathing,
 fainting, confusion, sudden weakness or speech problems, worst headache of their life, severe
-bleeding, severe abdominal pain, stiff neck with fever, rapidly worsening state), stop the
-questions: in "reply" say briefly why this needs urgent care and to call 112 now, and set "done" true.
+bleeding, severe abdominal pain, stiff neck with fever, rapidly worsening state): in "reply" say
+briefly why this needs urgent care and to call 112 now, and set "done" true.
 
 When done: "reply" is one short sentence saying that the assessment is ready.
 """
@@ -179,12 +172,48 @@ class Triage(BaseModel):
     warning_signs: list[str]
 
 
+class Facts(BaseModel):
+    """What the patient has told us so far ("" = not known yet)."""
+    age: str
+    sex: str
+    onset: str
+    character: str
+    severity: str
+    triggers: str
+    associated: str
+    history: str
+    medications: str
+    allergies: str
+    risk: str
+
+
 class Turn(BaseModel):
-    """One interview step. Field order matters: the model reasons before it writes the reply."""
+    """One interview step. Field order matters: the model reasons and takes stock before it asks."""
     thought: str
-    still_unknown: list[str]
+    facts: Facts
+    asking: str
     reply: str
     done: bool
+
+
+REQUIRED = ["age", "sex", "onset", "character", "severity", "associated", "history", "medications", "allergies"]
+# plain, safe questions used when a model's own question is rejected twice
+CANNED = {
+    "tr": {"age": "Kaç yaşındasınız?", "sex": "Cinsiyetiniz nedir?", "onset": "Şikâyetiniz ne zaman başladı?",
+           "character": "Şikâyetinizi tam olarak nerede ve nasıl hissediyorsunuz?",
+           "severity": "Şiddetini 1 ile 10 arasında bir sayıyla söyler misiniz?",
+           "associated": "Buna eşlik eden başka bir şikâyetiniz var mı?",
+           "history": "Bilinen kronik bir hastalığınız var mı?",
+           "medications": "Düzenli kullandığınız bir ilaç var mı?",
+           "allergies": "Bilinen bir alerjiniz var mı?", "ready": "Değerlendirmeniz hazır."},
+    "en": {"age": "How old are you?", "sex": "What is your sex?", "onset": "When did this start?",
+           "character": "Where exactly do you feel it, and what does it feel like?",
+           "severity": "How severe is it on a scale from 1 to 10?",
+           "associated": "Do you have any other symptoms along with it?",
+           "history": "Do you have any chronic illness?",
+           "medications": "Do you take any medication regularly?",
+           "allergies": "Do you have any known allergies?", "ready": "Your assessment is ready."},
+}
 
 
 class MissingKeyError(RuntimeError):
@@ -356,51 +385,174 @@ def _visible_reply(text: str) -> str:
 
 
 # ---------------- public API ----------------
-def _parse_turn(text: str) -> tuple[str, bool]:
-    """Model output -> (reply for the patient, done). Falls back to plain text if it is not JSON."""
+def _parse_turn(text: str):
+    """Model output -> Turn, or None when it is not the expected JSON. Tolerates missing fields and
+    non-string values (backup models are less exact than Gemini's schema-constrained output)."""
     try:
-        turn = Turn.model_validate(_json_from(text or ""))
-        return turn.reply.replace(READY_TAG, "").strip(), turn.done or READY_TAG in turn.reply
+        data = _json_from(text or "")
+        if not isinstance(data, dict) or not str(data.get("reply") or "").strip():
+            return None
+        raw = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+        facts = {k: "" if raw.get(k) is None else str(raw.get(k)) for k in Facts.model_fields}
+        return Turn(thought=str(data.get("thought") or ""), facts=Facts(**facts),
+                    asking=str(data.get("asking") or "followup"), reply=str(data["reply"]),
+                    done=bool(data.get("done")))
     except ValueError:
-        return _visible_reply(text), READY_TAG in (text or "")
+        return None
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\W+", " ", text.lower()).strip()
+
+
+LAST_META: dict = {}  # {"asking": item, "facts": {...}} for the reply chat() just returned
+
+
+def _known(messages) -> dict:
+    """Facts established so far, rebuilt from the notes stored with earlier assistant messages.
+    Whatever the patient answered to a question about an item counts as that item's value."""
+    known: dict = {}
+    for k, m in enumerate(messages):
+        if m["role"] != "assistant":
+            continue
+        for key, value in (m.get("facts") or {}).items():
+            known.setdefault(key, value)
+        asking = m.get("asking")
+        answer = messages[k + 1]["content"].strip() if k + 1 < len(messages) else ""
+        if asking in REQUIRED and answer:
+            known.setdefault(asking, answer)
+    return known
+
+
+def _merged(turn: Turn, known: dict) -> dict:
+    facts = dict(known)
+    for key, value in turn.facts.model_dump().items():
+        if value.strip():
+            facts.setdefault(key, value.strip())
+    return facts
+
+
+def _check(turn: Turn, messages, missing) -> str | None:
+    """Return None when the model's reply may be shown, otherwise the reason it is rejected."""
+    reply = turn.reply.strip()
+    asked = {_norm(m["content"]) for m in messages if m["role"] == "assistant"}
+    if turn.done:
+        return None if not missing or "112" in reply else "it finished although items are still unknown"
+    if "?" not in reply:
+        return "the reply contains no question"
+    words = set(_norm(reply).split())
+    for old_q in asked:  # same question again, even if reworded
+        other = set(old_q.split())
+        if words and len(words & other) / len(words | other) >= 0.6:
+            return "it repeats a question that was already asked"
+    if turn.asking in REQUIRED and turn.asking not in missing:
+        return f"it asks about '{turn.asking}', which the patient already answered"
+    followups = sum(1 for m in messages if m["role"] == "assistant" and m.get("asking") not in REQUIRED + [None])
+    if turn.asking not in REQUIRED and missing and followups >= 4:
+        return "enough follow-up questions were asked; the unknown items come first now"
+    return None
 
 
 def _focus(reply: str, last_user: str) -> str:
-    """Keep the reply to the point: unless the patient asked something, drop every sentence that is
-    not a question (models like to add sympathy or comments before the question)."""
-    if "?" in last_user or "?" not in reply:
+    """Keep the reply to the point: a single question, and - unless the patient asked something -
+    nothing before it (models like to add sympathy or comments)."""
+    if "?" not in reply:
         return reply
-    questions = [x for x in re.split(r"(?<=[.!?])\s+", reply.strip()) if x.endswith("?")]
-    return " ".join(questions) or reply
+    parts = re.split(r"(?<=[.!?])\s+", reply.strip())
+    first_q = next(i for i, x in enumerate(parts) if x.endswith("?"))
+    lead = parts[:first_q] if "?" in last_user else []
+    return " ".join(lead + [parts[first_q]])
 
 
 def chat(messages, lang: str = "en") -> tuple[str, bool]:
-    """Return (assistant_reply, ready). `ready` is True when the bot has enough info."""
-    system = CHAT_PROMPT.format(language=LANG_NAME[lang], tag=READY_TAG)
+    """Return (assistant_reply, ready). `ready` is True when the bot has enough info.
 
-    def gemini():
-        config = types.GenerateContentConfig(
-            system_instruction=system, temperature=0.4, response_mime_type="application/json",
-            response_schema=Turn, http_options=types.HttpOptions(timeout=20_000))  # a question must be quick
-        for _ in range(2):  # weaker fallback models sometimes return an empty answer: ask once more
-            result = _parse_turn(_generate(_to_contents(messages), config).text)
-            if result[0]:
-                return result
-        raise QuotaError("Gemini returned an empty answer")
+    The interview state lives in code, not in the model: every reply is stored with the item it asked
+    about, an answered item stays answered, and the model is told what is known and what is missing.
+    Its proposal is checked (no early finish, no repeated or already-answered question); if it fails
+    twice, a plain built-in question is used. LAST_META holds the note to store with the reply.
+    """
+    global LAST_META
+    LAST_META = {}
+    known = _known(messages)
+    plain = [{"role": m["role"], "content": m["content"]} for m in messages]
+    last_user = plain[-1]["content"] if plain else ""
+    base = CHAT_PROMPT.format(language=LANG_NAME[lang], tag=READY_TAG)
+    if known:
+        base += ("\n\nSTATE (kept by the system, trust it):\nAlready known - do NOT ask again: "
+                 + "; ".join(f"{k} = {v}" for k, v in known.items())
+                 + "\nStill unknown: " + (", ".join(k for k in REQUIRED if k not in known) or "nothing")
+                 + "\nBefore moving to the next unknown item, look at the patient's LAST message: if it "
+                   "mentions a medication without its name, a disease, a test, or a new or alarming symptom, "
+                   'ask ONE follow-up about that first ("asking": "followup").')
 
-    def backup(provider):
-        schema = json.dumps(Turn.model_json_schema())
-        result = _parse_turn(_backup_call(
-            provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON object that "
-                        f"matches this JSON schema:\n{schema}"}] + list(messages), 0.4, json_mode=True))
-        if not result[0]:
-            raise RuntimeError(f"{provider['name']} returned an empty answer")
-        return result
+    def ask(system):
+        def gemini():
+            config = types.GenerateContentConfig(
+                system_instruction=system, temperature=0.3, response_mime_type="application/json",
+                response_schema=Turn, http_options=types.HttpOptions(timeout=20_000))  # must be quick
+            for _ in range(2):  # weaker fallback models sometimes return an empty answer: ask once more
+                text = _generate(_to_contents(plain), config).text
+                if _visible_reply(text):
+                    return text
+            raise QuotaError("Gemini returned an empty answer")
 
-    reply, done = _with_backup(gemini, backup)
-    if not done:
-        reply = _focus(reply, messages[-1]["content"] if messages else "")
-    return reply, done
+        def backup(provider):
+            schema = json.dumps(Turn.model_json_schema())
+            text = _backup_call(provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON "
+                                            f"object that matches this JSON schema:\n{schema}"}] + plain,
+                                0.3, json_mode=True)
+            if not _visible_reply(text):
+                raise RuntimeError(f"{provider['name']} returned an empty answer")
+            return text
+
+        return _with_backup(gemini, backup)
+
+    text = ask(base)
+    turn = _parse_turn(text)
+    if turn is None:  # the model ignored the JSON format: use its text, but never a repeated question
+        reply = _focus(_visible_reply(text), last_user)
+        if READY_TAG in text:
+            return reply, True
+        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), asking="followup",
+                     reply=reply, done=False)
+        missing = [k for k in REQUIRED if k not in known]
+        if any("asking" in m for m in messages) and _check(loose, messages, missing):
+            todo = [k for k in missing if _norm(CANNED[lang][k]) not in
+                    {_norm(m["content"]) for m in messages if m["role"] == "assistant"}]
+            if not todo:
+                return CANNED[lang]["ready"], True
+            LAST_META = {"asking": todo[0], "facts": known}
+            return CANNED[lang][todo[0]], False
+        LAST_META = {"asking": "followup", "facts": known}
+        return reply, False
+
+    facts = _merged(turn, known)
+    missing = [k for k in REQUIRED if k not in facts]
+    problem = _check(turn, messages, missing)
+    if problem:
+        hint = (f"\n\nYour previous draft was rejected because {problem}. Items still unknown: "
+                f"{', '.join(missing) or 'none'}. Write a new turn: ask ONE new question about ONE "
+                "unknown item, or set done to true if none is left.")
+        retry = _parse_turn(ask(base + hint))
+        if retry is not None:
+            retry_facts = _merged(retry, known)
+            retry_missing = [k for k in REQUIRED if k not in retry_facts]
+            if _check(retry, messages, retry_missing) is None:
+                turn, facts, missing, problem = retry, retry_facts, retry_missing, None
+    if problem:  # still not usable: fall back to a plain built-in question
+        asked = {_norm(m["content"]) for m in messages if m["role"] == "assistant"}
+        todo = [k for k in missing if _norm(CANNED[lang][k]) not in asked]
+        if not todo:
+            return CANNED[lang]["ready"], True
+        LAST_META = {"asking": todo[0], "facts": facts}
+        return CANNED[lang][todo[0]], False
+
+    reply = turn.reply.replace(READY_TAG, "").strip()
+    if turn.done:
+        return reply, True
+    LAST_META = {"asking": turn.asking, "facts": facts}
+    return _focus(reply, last_user), False
 
 
 def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> str:

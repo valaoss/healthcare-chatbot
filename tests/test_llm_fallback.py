@@ -136,12 +136,45 @@ def test_hidden_thought_is_not_shown_to_patient():
     assert llm._visible_reply("THOUGHT: x\nKaç yaşındasınız?") == "Kaç yaşındasınız?"
 
 
+def _turn(reply, asking="onset", done=False, **facts):
+    base = dict.fromkeys(llm.Facts.model_fields, "")
+    base.update(facts)
+    return llm.Turn(thought="t", facts=llm.Facts(**base), asking=asking, reply=reply, done=done)
+
+
+ALL_KNOWN = dict.fromkeys(llm.REQUIRED, "x")
+
+
 def test_structured_turn_is_parsed():
-    raw = '{"thought": "ask about thirst", "still_unknown": ["medications"], "reply": "Çok su içiyor musunuz?", "done": false}'
-    assert llm._parse_turn(raw) == ("Çok su içiyor musunuz?", False)
-    done = '```json\n{"thought": "t", "still_unknown": [], "reply": "Hazır.", "done": true}\n```'
-    assert llm._parse_turn(done) == ("Hazır.", True)
-    assert llm._parse_turn("Kaç yaşındasınız?") == ("Kaç yaşındasınız?", False)  # plain-text fallback
+    raw = _turn("Çok su içiyor musunuz?", asking="associated").model_dump_json()
+    assert llm._parse_turn(raw).reply == "Çok su içiyor musunuz?"
+    assert llm._parse_turn("```json\n" + raw + "\n```").asking == "associated"
+    assert llm._parse_turn("Kaç yaşındasınız?") is None  # plain text: handled by the fallback path
+
+
+def test_turn_checks():
+    history = [{"role": "assistant", "content": "Kaç yaşındasınız?"}]
+    some = ["onset", "sex"]
+    assert llm._check(_turn("Ne zaman başladı?"), [], some) is None
+    assert "repeats" in llm._check(_turn("Kaç yaşındasınız?", asking="age"), history, ["age"])
+    assert "already answered" in llm._check(_turn("Kaç yaşındasınız?", asking="age"), [], some)
+    reworded = [{"role": "assistant", "content": "Ağrınızı 1-10 arası bir sayıyla nasıl derecelendirirsiniz?"}]
+    assert "repeats" in llm._check(
+        _turn("Ağrınızı 1 ile 10 arasında bir sayıyla nasıl derecelendirirsiniz?", asking="severity"),
+        reworded, ["severity"])
+    assert "no question" in llm._check(_turn("Anladım."), [], some)
+    assert "still unknown" in llm._check(_turn("Hazır.", done=True), [], some)
+    assert llm._check(_turn("Hazır.", done=True), [], []) is None
+    assert llm._check(_turn("Hemen 112'yi arayın.", done=True), [], some) is None  # emergency may end early
+
+
+def test_answered_items_stay_answered():
+    msgs = [{"role": "user", "content": "başım ağrıyor"},
+            {"role": "assistant", "content": "Kaç yaşındasınız?", "asking": "age", "facts": {"onset": "dün"}},
+            {"role": "user", "content": "28"},
+            {"role": "assistant", "content": "Bu ilacın adı ne?", "asking": "followup", "facts": {}},
+            {"role": "user", "content": "amlodipin"}]
+    assert llm._known(msgs) == {"onset": "dün", "age": "28"}  # the answer fills the asked item
 
 
 def test_filler_before_the_question_is_dropped():
@@ -149,5 +182,26 @@ def test_filler_before_the_question_is_dropped():
     assert llm._focus(r, "başım ağrıyor") == "Bu ağrı ne zaman başladı?"
     # the patient asked something: the answer sentence is kept
     assert llm._focus("Bu normal değildir. İştahınız nasıl?", "normal mi?") == "Bu normal değildir. İştahınız nasıl?"
+    # only the first question is kept
+    assert llm._focus("Kaç yaşındasınız? Cinsiyetiniz nedir?", "merhaba") == "Kaç yaşındasınız?"
     # no question in the reply (e.g. the closing message): unchanged
     assert llm._focus("Değerlendirme hazır.", "yok") == "Değerlendirme hazır."
+
+
+def test_rejected_twice_falls_back_to_builtin_question(monkeypatch):
+    bad = _turn("Kaç yaşındasınız?", asking="age", age="28").model_dump_json()  # asks a known item
+    monkeypatch.setattr(llm, "_with_backup", lambda gemini, backup: bad)
+    reply, done = llm.chat([{"role": "user", "content": "28 yaşındayım, başım ağrıyor"}], "tr")
+    assert (reply, done) == (llm.CANNED["tr"]["sex"], False)
+
+
+def test_early_finish_is_not_accepted(monkeypatch):
+    early = _turn("Değerlendirme hazır.", done=True, age="28").model_dump_json()
+    monkeypatch.setattr(llm, "_with_backup", lambda gemini, backup: early)
+    reply, done = llm.chat([{"role": "user", "content": "başım ağrıyor"}], "tr")
+    assert not done and reply.endswith("?")
+
+
+def test_loose_json_from_backup_models_is_accepted():
+    turn = llm._parse_turn('{"reply": "Kaç yaşındasınız?", "asking": "age", "facts": {"severity": 6, "sex": null}}')
+    assert turn.reply == "Kaç yaşındasınız?" and turn.facts.severity == "6" and turn.facts.sex == "" and not turn.done

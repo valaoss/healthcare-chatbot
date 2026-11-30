@@ -197,7 +197,7 @@ def handle(prompt):
         try:
             with st.spinner(t["thinking"]):
                 reply, ready = llm.chat(msgs, lang)
-            msgs.append({"role": "assistant", "content": reply})
+            msgs.append({"role": "assistant", "content": reply, **llm.LAST_META})
             st.session_state.ready = st.session_state.ready or ready
         except llm.MissingKeyError:
             msgs.pop()
