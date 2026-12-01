@@ -82,7 +82,7 @@ def test_backup_used_when_gemini_quota_is_gone(fake, backups):
     reply, ready = llm.chat([{"role": "user", "content": "hi"}], "en")
     assert reply == "How old are you?" and not ready
     name, msgs = sent[0]
-    assert name == "NVIDIA" and msgs[0]["role"] == "system" and msgs[-1]["content"] == "hi"
+    assert name == "NVIDIA" and msgs[0]["role"] == "system" and msgs[1]["content"] == "hi"
 
 
 def test_next_backup_used_when_first_fails(fake, backups):
@@ -211,3 +211,14 @@ def test_accompanying_symptoms_must_be_asked_not_assumed():
     turn = _turn("x?", associated="kilo kaybı", discriminator="susama", onset="2 ay")
     facts = llm._merged(turn, {})
     assert "associated" not in facts and "discriminator" not in facts and facts["onset"] == "2 ay"
+
+
+def test_topic_is_inferred_when_the_label_is_wrong():
+    missing = ["age", "associated", "discriminator", "medications"]
+    assert llm._topic(_turn("Kaç yaşındasınız?", asking="followup"), missing, "") == "age"
+    assert llm._topic(_turn("Ağrıyı 1 ile 10 arasında puanlar mısınız?", asking="x"), missing, "") == "severity"
+    assert llm._topic(_turn("Bulantı veya ateş var mı?", asking="followup"), missing, "") == "associated"
+    assert llm._topic(_turn("Düzenli kullandığınız bir ilaç var mı?", asking="followup"), missing, "") == "medications"
+    # medications already known: asking for the name is a follow-up
+    assert llm._topic(_turn("Bu ilacın adı nedir?", asking="followup"), ["associated"], "") == "followup"
+    assert llm._topic(_turn("How old are you?", asking="onset"), missing, "") == "onset"  # a valid label wins

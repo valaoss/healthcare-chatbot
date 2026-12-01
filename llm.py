@@ -304,7 +304,7 @@ BACKUPS = [
     {"name": "NVIDIA", "url": "https://integrate.api.nvidia.com/v1/chat/completions",
      # models are tried in order; one that is retired, times out or returns nothing is skipped
      "models": [m for m in dict.fromkeys([os.getenv("NVIDIA_MODEL") or _secret("NVIDIA_MODEL"),
-                "nvidia/nemotron-3-ultra-550b-a55b", "mistralai/mistral-large-4-1t-a52b"]) if m],
+                "nvidia/nemotron-3-ultra-550b-a55b"]) if m],  # the other free models time out
      "keys": ("NVIDIA_API_KEY", "NVDIA_API_KEY"), "json_mode": False},
 ]
 
@@ -442,6 +442,37 @@ def _merged(turn: Turn, known: dict) -> dict:
     return facts
 
 
+_SLOT_WORDS = [  # checked in this order
+    ("age", r"\bya[sş]\w*|how old|\bage\b"),
+    ("sex", r"cinsiyet|\bsex\b|gender"),
+    ("severity", r"1\s*(ile|-|–|ila|to)\s*10|bir ila on|şiddet|scale|how severe"),
+    ("allergies", r"alerji|allerg"),
+    ("medications", r"ila[cç]|medic|\bpill"),
+    ("history", r"kronik|hastal[ıi][kğ]|ameliyat|chronic|illness|medical condition|surgery"),
+    ("onset", r"ne zaman|ne kadar süredir|when did|how long"),
+]
+
+
+def _topic(turn: Turn, missing, last_user: str) -> str:
+    """The item this question is really about. Backup models often label a question "followup"
+    although it asks for a listed item; then the answer would not be recorded and the item would be
+    asked again."""
+    if turn.asking in REQUIRED:
+        return turn.asking
+    text = turn.reply.lower()
+    for slot, pattern in _SLOT_WORDS:
+        if re.search(pattern, text):
+            # asking for the name of a medicine / details of a disease the patient just mentioned
+            # is a real follow-up, not the listed item itself
+            if slot in ("medications", "history") and slot not in missing:
+                return "followup"
+            return slot
+    for slot in MUST_ASK:  # a symptom question without a label counts for these, in order
+        if slot in missing:
+            return slot
+    return "followup"
+
+
 def _check(turn: Turn, messages, missing) -> str | None:
     """Return None when the model's reply may be shown, otherwise the reason it is rejected."""
     reply = turn.reply.strip()
@@ -510,8 +541,9 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
         def backup(provider):
             schema = json.dumps(Turn.model_json_schema())
             text = _backup_call(provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON "
-                                            f"object that matches this JSON schema:\n{schema}"}] + plain,
-                                0.3, json_mode=True)
+                                            f"object that matches this JSON schema:\n{schema}"}] + plain
+                                + [{"role": "system", "content": "Answer with the JSON object only "
+                                    "(thought, facts, asking, reply, done)."}], 0.3, json_mode=True)
             if not _visible_reply(text):
                 raise RuntimeError(f"{provider['name']} returned an empty answer")
             return text
@@ -524,9 +556,10 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
         reply = _focus(_visible_reply(text), last_user)
         if READY_TAG in text:
             return reply, True
-        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), asking="followup",
+        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), asking="",
                      reply=reply, done=False)
         missing = [k for k in REQUIRED if k not in known]
+        loose.asking = _topic(loose, missing, last_user)
         if any("asking" in m for m in messages) and _check(loose, messages, missing):
             todo = [k for k in missing if _norm(CANNED[lang][k]) not in
                     {_norm(m["content"]) for m in messages if m["role"] == "assistant"}]
@@ -534,11 +567,12 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
                 return CANNED[lang]["ready"], True
             LAST_META = {"asking": todo[0], "facts": known}
             return CANNED[lang][todo[0]], False
-        LAST_META = {"asking": "followup", "facts": known}
+        LAST_META = {"asking": loose.asking, "facts": known}
         return reply, False
 
     facts = _merged(turn, known)
     missing = [k for k in REQUIRED if k not in facts]
+    turn.asking = _topic(turn, missing, last_user)
     problem = _check(turn, messages, missing)
     if problem:
         hint = (f"\n\nYour previous draft was rejected because {problem}. Items still unknown: "
@@ -548,6 +582,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
         if retry is not None:
             retry_facts = _merged(retry, known)
             retry_missing = [k for k in REQUIRED if k not in retry_facts]
+            retry.asking = _topic(retry, retry_missing, last_user)
             if _check(retry, messages, retry_missing) is None:
                 turn, facts, missing, problem = retry, retry_facts, retry_missing, None
     if problem:  # still not usable: fall back to a plain built-in question
