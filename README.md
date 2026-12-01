@@ -14,6 +14,13 @@ hospital department and home-care advice. Life-threatening symptoms are detected
 ## Features
 
 - Chat interface in **Turkish and English** (language switch in the sidebar)
+- **Clickable body map**: the start screen shows a body silhouette; clicking a region (head, chest,
+  abdomen, ...) starts the interview for that region
+- **Live probability panel**: during the interview the possible causes are shown with an estimated
+  percentage that updates after every answer (▲ / ▼ when it changes). It is an estimate, not a diagnosis
+- **History on the user's own device**: finished assessments are kept in the browser's `localStorage`
+  (no server, no account, last 20). The assistant uses them as context ("last week you also mentioned a
+  headache"); **My history** lists them and can delete them all
 - **Reasoning-driven interview** with **Google Gemini** (`gemini-2.5-flash`, free tier): before each question
   the model writes a hidden reasoning step and a list of what is still unknown, so questions follow from the
   patient's answers instead of a fixed checklist
@@ -54,6 +61,7 @@ code/
 ├── red_flags.py       # Rule-based emergency detection (LLM-independent)
 ├── report_export.py   # PDF / TXT export of the result + doctor report
 ├── voice.py           # Browser voice-chat component (play, listen, detect silence)
+├── widgets.py         # Body map + browser-history components (st.components.v2)
 ├── places.py          # Nearby hospitals / pharmacies (OpenStreetMap) + browser location button
 ├── i18n.py            # Turkish / English UI texts
 ├── fonts/             # DejaVu fonts (Turkish characters in PDF)
@@ -61,6 +69,7 @@ code/
 │   ├── test_red_flags.py   # 28 unit tests for the red-flag module
 │   ├── test_places.py      # offline tests for distance, parsing and urgency ordering
 │   ├── test_llm_fallback.py # offline tests for the Gemini fallback and NVIDIA backup
+│   ├── test_features.py    # offline tests for the probability panel and history context
 │   └── test_scenarios.py   # 6 end-to-end triage scenarios
 ├── screenshots/       # screenshots used in the report / slides
 ├── .streamlit/        # config + secrets.toml.example (for Streamlit Cloud)
@@ -117,7 +126,7 @@ Note: everyone who opens the public link uses the same free Gemini quota.
 pytest -v
 ```
 
-67 tests: 28 red-flag unit tests, 21 offline tests of the model fallback and interview checks, 6 map-helper tests, 6 offline and 6 live scenarios.
+71 tests: 28 red-flag unit tests, 21 offline tests of the model fallback and interview checks, 4 probability-panel / history tests, 6 map-helper tests, 6 offline and 6 live scenarios.
 Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
 
 - `test_red_flags.py`, `test_llm_fallback.py` and the `test_red_flag_layer` scenarios run **offline**.
@@ -158,4 +167,6 @@ Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
 No data is stored on disk: the conversation lives only in the Streamlit session and is
 deleted with **New assessment** or when the browser tab is closed. Messages and voice recordings are sent to
 the Google Gemini API (and to NVIDIA when the backup is active); do not enter real personal identifiers.
-For the map only the coordinates (or the typed place name) are sent to OpenStreetMap, never the conversation.
+Earlier assessments (date, complaint, urgency, department) are stored only in the user's browser
+(`localStorage`); they are sent to Gemini as context only while that user is chatting, and **My history →
+Delete history** removes them. For the map only the coordinates (or the typed place name) are sent to OpenStreetMap, never the conversation.

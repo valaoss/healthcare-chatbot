@@ -59,6 +59,13 @@ You answer with a JSON object with these fields, in this order:
     medications  names of medicines taken regularly or recently
     allergies
     risk         relevant family history or lifestyle (smoking, alcohol, work)
+- "hypotheses": the 2-4 causes you are currently considering, most likely first, each with a rough
+  probability "p" (whole number 0-100; together at most 100). "name" in everyday {language} (e.g.
+  "Migren", "Gerilim tipi baş ağrısı"). Update them after every answer; always include a serious cause
+  when it is still possible. Use [] while there is no complaint yet.
+- "recall": "" unless EARLIER ASSESSMENTS are listed below and the current complaint is the same as or
+  clearly related to one of them. Then ONE short sentence in {language} that mentions it (e.g. "Geçen
+  hafta da baş ağrısından bahsetmiştiniz."). Only in your first two replies; otherwise "".
 - "asking": the ONE item of "facts" your question is about (its name), or "followup" when you are
   digging deeper into something the patient just said.
 - "answer": "" unless the patient's LAST message contains a question to you ("is this normal?",
@@ -202,10 +209,17 @@ class Facts(BaseModel):
     risk: str
 
 
+class Hypothesis(BaseModel):
+    name: str
+    p: int
+
+
 class Turn(BaseModel):
     """One interview step. Field order matters: the model reasons and takes stock before it asks."""
     thought: str
     facts: Facts
+    hypotheses: list[Hypothesis]
+    recall: str
     asking: str
     answer: str
     reply: str
@@ -406,6 +420,38 @@ def _visible_reply(text: str) -> str:
 
 
 # ---------------- public API ----------------
+def _hyp(raw) -> list:
+    """Model hypotheses -> at most 4 clean {name, p}, most likely first; p clamped so the sum <= 100."""
+    out = []
+    for h in raw if isinstance(raw, list) else []:
+        if isinstance(h, BaseModel):
+            h = h.model_dump()
+        if not isinstance(h, dict) or not str(h.get("name") or "").strip():
+            continue
+        try:
+            p = int(round(float(str(h.get("p", 0)).strip("% "))))
+        except ValueError:
+            continue
+        out.append({"name": str(h["name"]).strip()[:60], "p": max(0, min(100, p))})
+    out = sorted(out, key=lambda h: -h["p"])[:4]
+    total = sum(h["p"] for h in out)
+    if total > 100:
+        for h in out:
+            h["p"] = round(h["p"] * 100 / total)
+    return [h for h in out if h["p"] > 0]
+
+
+def past_summary(history: list, lang: str = "tr") -> str:
+    """Earlier assessments kept in the user's browser -> a few short lines for the model."""
+    lines = []
+    for e in (history or [])[-5:]:
+        if not isinstance(e, dict) or not e.get("complaint"):
+            continue
+        lines.append(f"- {e.get('date', '?')}: {str(e['complaint'])[:120]} -> {e.get('urgency', '')}, "
+                     f"{e.get('department', '')}" + (f"; considered: {e['top']}" if e.get("top") else ""))
+    return "\n".join(lines)
+
+
 def _parse_turn(text: str):
     """Model output -> Turn, or None when it is not the expected JSON. Tolerates missing fields and
     non-string values (backup models are less exact than Gemini's schema-constrained output)."""
@@ -417,8 +463,8 @@ def _parse_turn(text: str):
         facts = {k: "" if raw.get(k) is None else str(raw.get(k)) for k in Facts.model_fields}
         return Turn(thought=str(data.get("thought") or ""), facts=Facts(**facts),
                     asking=str(data.get("asking") or "followup"), answer=str(data.get("answer") or ""),
-                    reply=str(data["reply"]),
-                    done=bool(data.get("done")))
+                    reply=str(data["reply"]), done=bool(data.get("done")),
+                    hypotheses=_hyp(data.get("hypotheses")), recall=str(data.get("recall") or ""))
     except ValueError:
         return None
 
@@ -428,6 +474,7 @@ def _norm(text: str) -> str:
 
 
 LAST_META: dict = {}  # {"asking": item, "facts": {...}} for the reply chat() just returned
+LAST_HYP: list = []   # the model's current hypotheses [{name, p}] (live probability panel)
 
 
 def _known(messages) -> dict:
@@ -519,7 +566,7 @@ def _focus(reply: str, last_user: str) -> str:
     return " ".join(lead + [parts[first_q]])
 
 
-def chat(messages, lang: str = "en") -> tuple[str, bool]:
+def chat(messages, lang: str = "en", past: str = "") -> tuple[str, bool]:
     """Return (assistant_reply, ready). `ready` is True when the bot has enough info.
 
     The interview state lives in code, not in the model: every reply is stored with the item it asked
@@ -527,8 +574,8 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
     Its proposal is checked (no early finish, no repeated or already-answered question); if it fails
     twice, a plain built-in question is used. LAST_META holds the note to store with the reply.
     """
-    global LAST_META
-    LAST_META = {}
+    global LAST_META, LAST_HYP
+    LAST_META, LAST_HYP = {}, []
     known = _known(messages)
     plain = [{"role": m["role"], "content": m["content"]} for m in messages]
     last_user = plain[-1]["content"] if plain else ""
@@ -540,6 +587,8 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
                  + "\nBefore moving to the next unknown item, look at the patient's LAST message: if it "
                    "mentions a medication without its name, a disease, a test, or a new or alarming symptom, "
                    'ask ONE follow-up about that first ("asking": "followup").')
+    if past:
+        base += ("\n\nEARLIER ASSESSMENTS of this user (kept on their own device; may be outdated):\n" + past)
 
     def ask(system):
         def gemini():
@@ -557,7 +606,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
             text = _backup_call(provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON "
                                             f"object that matches this JSON schema:\n{schema}"}] + plain
                                 + [{"role": "system", "content": "Answer with the JSON object only "
-                                    "(thought, facts, asking, answer, reply, done)."}], 0.3, json_mode=True)
+                                    "(thought, facts, hypotheses, recall, asking, answer, reply, done)."}], 0.3, json_mode=True)
             if not _visible_reply(text):
                 raise RuntimeError(f"{provider['name']} returned an empty answer")
             return text
@@ -570,7 +619,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
         reply = _focus(_visible_reply(text), last_user)
         if READY_TAG in text:
             return reply, True
-        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), asking="", answer="",
+        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), hypotheses=[], recall="", asking="", answer="",
                      reply=reply, done=False)
         missing = [k for k in REQUIRED if k not in known]
         loose.asking = _topic(loose, missing, last_user)
@@ -584,6 +633,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
         LAST_META = {"asking": loose.asking, "facts": known}
         return reply, False
 
+    LAST_HYP = _hyp(turn.hypotheses)
     facts = _merged(turn, known)
     missing = [k for k in REQUIRED if k not in facts]
     turn.asking = _topic(turn, missing, last_user)
@@ -599,6 +649,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
             retry.asking = _topic(retry, retry_missing, last_user)
             if _check(retry, messages, retry_missing) is None:
                 turn, facts, missing, problem = retry, retry_facts, retry_missing, None
+                LAST_HYP = _hyp(retry.hypotheses) or LAST_HYP
     if problem:  # still not usable: fall back to a plain built-in question
         asked = {_norm(m["content"]) for m in messages if m["role"] == "assistant"}
         todo = [k for k in missing if _norm(CANNED[lang][k]) not in asked]
@@ -623,7 +674,11 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
             lead = _focus(reply, last_user)
             answer = lead[: len(lead) - len(_focus(reply, ""))].strip() if lead.endswith(_focus(reply, "")) else ""
         if answer and "?" not in answer:
-            return f"{answer} {question}", False
+            question = f"{answer} {question}"
+    recall = turn.recall.strip()
+    replies = sum(m["role"] == "assistant" for m in messages)
+    if past and recall and replies < 2 and "?" not in recall and recall not in question:
+        question = f"{recall} {question}"
     return question, False
 
 
@@ -637,13 +692,16 @@ def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> 
     return (resp.text or "").strip()
 
 
-def triage(messages, lang: str = "en", fast: bool = False) -> dict:
+def triage(messages, lang: str = "en", fast: bool = False, past: str = "") -> dict:
     """Return the structured triage result as a plain dict. With fast=True (an emergency was
     detected) slow models are given up on quickly, so the caller can show its rule-only result."""
     conversation = "\n".join(
         f"{'Patient' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in messages
     )
     prompt = TRIAGE_PROMPT.format(language=LANG_NAME[lang], conversation=conversation)
+    if past:  # a recurring complaint can change the assessment
+        prompt += ("\n\nEarlier assessments of this user (from their own device, may be outdated; "
+                   "mention a recurrence in the summary if relevant):\n" + past)
 
     def gemini():
         resp = _generate(prompt, types.GenerateContentConfig(

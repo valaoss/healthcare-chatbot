@@ -4,8 +4,11 @@ Run:  streamlit run app.py
 """
 
 import base64
+import datetime
 import html
 import re
+import time
+import uuid
 
 import pandas as pd
 import streamlit as st
@@ -14,6 +17,7 @@ import places
 import red_flags
 import report_export
 import voice
+import widgets
 from i18n import TEXT, URGENCY, flag_names
 
 st.set_page_config(page_title="Semptom", page_icon="🩺", layout="centered", initial_sidebar_state="collapsed")
@@ -74,6 +78,27 @@ st.markdown("""
 .cond .why { color: #374151; font-size: .93rem; margin: .3rem 0; }
 .cond .ev { color: #6B7280; font-size: .85rem; line-height: 1.5; }
 .cond .ev i { font-style: normal; color: #111; font-weight: 500; }
+
+.st-key-semptom_hist { display: none; }
+.hero.small { margin-top: 5vh; }
+.body-or { text-align: center; color: #9CA3AF; font-size: .8rem; margin: .4rem 0 .2rem; }
+.hyp { border: 1px solid #ECEEF1; border-radius: 18px; padding: .85rem 1.05rem; margin: .9rem 0 .4rem; }
+.hyp .hd { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; flex-wrap: wrap;
+           margin-bottom: .55rem; }
+.hyp .hd b { font-size: .8rem; font-weight: 500; letter-spacing: .04em; color: #6B7280; }
+.hyp .hd span { font-size: .72rem; color: #9CA3AF; }
+.hyp .it { display: grid; grid-template-columns: minmax(0, 11rem) 1fr 3.6rem; gap: .7rem; align-items: center;
+           margin: .32rem 0; font-size: .9rem; color: #111; }
+.hyp .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hyp .tr { height: 8px; border-radius: 999px; background: #F3F4F6; overflow: hidden; }
+.hyp .br { height: 100%; border-radius: 999px; background: #9CA3AF; animation: grow .6s ease-out; }
+.hyp .it.top .br { background: #111; }
+.hyp .pc { text-align: right; font-variant-numeric: tabular-nums; color: #374151; font-size: .85rem; }
+.hyp .pc i { font-style: normal; font-size: .7rem; margin-left: .15rem; }
+.hyp .up { color: #DC2626; } .hyp .dn { color: #059669; }
+@keyframes grow { from { width: 0; } }
+.hist { border-bottom: 1px solid #F1F2F4; padding: .5rem 0; font-size: .9rem; }
+.hist small { color: #9CA3AF; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -85,6 +110,7 @@ def reset():
     st.session_state.result = None     # final triage dict
     st.session_state.voice = False     # hands-free voice chat on/off
     st.session_state.tts = {}          # message index -> base64 WAV of the natural voice
+    st.session_state.hist_save = None  # entry to add to the browser history (after a result)
 
 
 def start_voice():
@@ -135,6 +161,66 @@ if st.session_state.flags:
     st.markdown(f"<div class='alert'><span class='tt'>{html.escape(t['emergency_title'])}</span>"
                 + rich(t["emergency_body"].format(flags=flag_names(st.session_state.flags, lang))) + "</div>",
                 unsafe_allow_html=True)
+
+
+# ---------------- history kept in the browser (localStorage) ----------------
+def clear_history():
+    st.session_state.hist_clear = time.time()
+
+
+_items = widgets.history(st.session_state.get("hist_save"), st.session_state.get("hist_clear"))
+if _items is not None:
+    st.session_state.hist_items = _items
+HISTORY = st.session_state.get("hist_items") or []
+_current = (st.session_state.get("hist_save") or {}).get("id")
+PAST = llm.past_summary([e for e in HISTORY if e.get("id") != _current], lang)
+
+
+def save_history(result, msgs):
+    first = next((m["content"] for m in msgs if m["role"] == "user"), "")
+    conds = result.get("possible_conditions") or []
+    st.session_state.hist_save = {
+        "id": uuid.uuid4().hex[:12], "date": datetime.date.today().isoformat(),
+        "complaint": (result.get("chief_complaint") or first)[:140], "urgency": result.get("urgency", ""),
+        "department": result.get("department", ""), "top": conds[0]["name"] if conds else ""}
+
+
+def show_history(lang):
+    t = TEXT[lang]
+    with st.popover(f"{t['hist_btn']} ({len(HISTORY)})", icon=":material/history:"):
+        st.markdown(f"**{t['hist_title']}**")
+        if not HISTORY:
+            st.caption(t["hist_empty"])
+        for e in reversed(HISTORY):
+            u = URGENCY.get(e.get("urgency"), URGENCY["ROUTINE"])
+            st.markdown(f"<div class='hist'><small>{html.escape(str(e.get('date', '')))}</small><br>"
+                        f"{html.escape(str(e.get('complaint', '')))}<br>"
+                        f"<span class='pill' style='margin:0;background:{u['color']};color:#fff'>"
+                        f"{html.escape(u[lang])}</span> <small>{html.escape(str(e.get('department', '')))}</small>"
+                        f"</div>", unsafe_allow_html=True)
+        st.caption(t["hist_note"])
+        if HISTORY:
+            st.button(t["hist_clear"], icon=":material/delete:", on_click=clear_history, key="histClear")
+
+
+def hypotheses_panel(msgs, lang):
+    """Live estimate of the possible causes, from the model's latest hypotheses."""
+    hyps = [m["hyp"] for m in msgs if m["role"] == "assistant" and m.get("hyp")]
+    if not hyps:
+        return
+    now = hyps[-1]
+    before = {h["name"].lower(): h["p"] for h in hyps[-2]} if len(hyps) > 1 else {}
+    rows = ""
+    for i, h in enumerate(now):
+        d = h["p"] - before.get(h["name"].lower(), h["p"])
+        arrow = "<i class='up'>▲</i>" if d >= 5 else "<i class='dn'>▼</i>" if d <= -5 else ""
+        name = html.escape(h["name"])
+        rows += (f"<div class='it{' top' if i == 0 else ''}'><span class='nm' title='{name}'>{name}</span>"
+                 f"<div class='tr'><div class='br' style='width:{h['p']}%'></div></div>"
+                 f"<span class='pc'>%{h['p']}{arrow}</span></div>")
+    t = TEXT[lang]
+    st.markdown(f"<div class='hyp'><div class='hd'><b>{html.escape(t['hyp_title'].upper())}</b>"
+                f"<span>{html.escape(t['hyp_note'])}</span></div>{rows}</div>", unsafe_allow_html=True)
 
 
 def emergency_fallback(flags, lang):
@@ -273,16 +359,23 @@ def show_result(result, lang):
 
 
 # ---------------- hero or chat history ----------------
+picked = None
 if not st.session_state.messages:
-    st.markdown(f"<div class='hero'><h1>{html.escape(t['hero'])}</h1><p>{html.escape(t['hero_sub'])}</p></div>",
-                unsafe_allow_html=True)
+    small = "" if st.session_state.voice else " small"
+    st.markdown(f"<div class='hero{small}'><h1>{html.escape(t['hero'])}</h1><p>{html.escape(t['hero_sub'])}</p>"
+                f"</div>", unsafe_allow_html=True)
     if not st.session_state.voice:
+        picked = widgets.body_map(t["body"], t["body_hint"])
+        st.markdown(f"<div class='body-or'>{html.escape(t['body_or'])}</div>", unsafe_allow_html=True)
         with st.container(horizontal=True, horizontal_alignment="center"):
             st.button(t["voice_mode"], icon=":material/graphic_eq:", on_click=start_voice, key="heroVoice")
+            show_history(lang)
 else:
     st.markdown("".join(
         f"<div class='row {'u' if m['role'] == 'user' else 'a'}'><div class='bub'>{rich(m['content'])}</div></div>"
         for m in st.session_state.messages), unsafe_allow_html=True)
+    if st.session_state.result is None and not st.session_state.flags:
+        hypotheses_panel(st.session_state.messages, lang)
 
 
 # ---------------- new user message (typed or spoken) ----------------
@@ -300,8 +393,8 @@ def handle(prompt):
         # 2) Otherwise ask Gemini for the next follow-up question
         try:
             with st.spinner(t["thinking"]):
-                reply, ready = llm.chat(msgs, lang)
-            msgs.append({"role": "assistant", "content": reply, **llm.LAST_META})
+                reply, ready = llm.chat(msgs, lang, past=PAST)
+            msgs.append({"role": "assistant", "content": reply, **llm.LAST_META, "hyp": llm.LAST_HYP})
             st.session_state.ready = st.session_state.ready or ready
         except llm.MissingKeyError:
             msgs.pop()
@@ -316,6 +409,11 @@ def handle(prompt):
             st.session_state.error = t["llm_error"].format(err=e)
             return
     st.session_state.say = msgs[-1]["content"]  # read aloud after the rerun (if enabled)
+
+
+if picked in widgets.REGIONS and not st.session_state.messages:
+    handle(t["body_msg"][picked])  # a click on the body map starts the interview for that region
+    st.rerun()
 
 
 def voice_to_text(audio: bytes, mime: str) -> str:
@@ -390,7 +488,8 @@ if st.session_state.result is None and (st.session_state.ready or asked >= 12):
     if finish:
         try:
             with st.spinner(t["analyzing"]):
-                result = llm.triage(st.session_state.messages, lang, fast=bool(st.session_state.flags))
+                result = llm.triage(st.session_state.messages, lang, fast=bool(st.session_state.flags),
+                                    past=PAST)
         except Exception as e:
             if not st.session_state.flags:
                 if isinstance(e, llm.MissingKeyError):
@@ -402,6 +501,7 @@ if st.session_state.result is None and (st.session_state.ready or asked >= 12):
                 st.stop()
             result = emergency_fallback(st.session_state.flags, lang)
         st.session_state.result = red_flags.enforce(result, st.session_state.flags)
+        save_history(st.session_state.result, st.session_state.messages)
         st.rerun()
 
 if st.session_state.result:
