@@ -127,7 +127,7 @@ pytest -v
 ```
 
 71 tests: 28 red-flag unit tests, 21 offline tests of the model fallback and interview checks, 4 probability-panel / history tests, 6 map-helper tests, 6 offline and 6 live scenarios.
-Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
+Live demo: <https://triaij.streamlit.app>
 
 - `test_red_flags.py`, `test_llm_fallback.py` and the `test_red_flag_layer` scenarios run **offline**.
 - `test_full_pipeline` calls Gemini and is **skipped automatically** if no API key is set.
