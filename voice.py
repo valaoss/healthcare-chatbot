@@ -70,12 +70,34 @@ export default function (component) {
     return new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
   }
 
+  // Virtual devices (Steam, VB-Cable, Voicemeeter...) are often picked by the browser but carry no voice;
+  // if the browser gave us one, switch to a real microphone.
+  const VIRTUAL = /steam|virtual|vb-audio|cable output|voicemeeter|stereo mix|obs/i;
+  async function openMic() {
+    const opts = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    let s = await navigator.mediaDevices.getUserMedia({ audio: opts });
+    const t = s.getAudioTracks()[0];
+    if (t && VIRTUAL.test(t.label || '')) {
+      try {
+        const mics = (await navigator.mediaDevices.enumerateDevices())
+          .filter(d => d.kind === 'audioinput' && d.label && !VIRTUAL.test(d.label));
+        const pick = mics.find(d => d.deviceId === 'default') || mics[0];
+        if (pick) {
+          const s2 = await navigator.mediaDevices.getUserMedia(
+            { audio: { ...opts, deviceId: { exact: pick.deviceId } } });
+          s.getTracks().forEach(x => x.stop());
+          s = s2;
+        }
+      } catch (e) {}
+    }
+    return s;
+  }
+
   async function listen(myId) {
     if (S.cancelled || myId !== S.handled) return;
     setState('listening');
     try {
-      if (!S.stream) S.stream = await navigator.mediaDevices.getUserMedia(
-        { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!S.stream) S.stream = await openMic();
     } catch (e) { label.textContent = L.mic; orb.className = 'orb off'; return; }
     const ctx = S.ctx || (S.ctx = new (window.AudioContext || window.webkitAudioContext)());
     try { await ctx.resume(); } catch (e) {}
