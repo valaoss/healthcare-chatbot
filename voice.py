@@ -34,7 +34,7 @@ function say(S, data, done) {
     setTimeout(() => { if (!fin) speechSynthesis.speak(u); }, 60);  // speak right after cancel can hang
   };
   if (data.audio) {
-    const a = S.audio = new Audio('data:audio/wav;base64,' + data.audio);
+    const a = S.audio = new Audio('data:' + (data.mime || 'audio/wav') + ';base64,' + data.audio);
     a.onended = finish; a.onerror = browser;
     a.onloadedmetadata = () => { if (isFinite(a.duration)) guard(a.duration * 1000 + 2500); };
     a.play().catch(browser);

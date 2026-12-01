@@ -120,6 +120,13 @@ def start_voice():
     st.session_state.voice_nonce = 0
 
 
+@st.cache_data(max_entries=500, show_spinner=False)
+def neural_b64(text: str, lang: str):
+    """The natural neural voice for a text (MP3, base64); the same text is made only once."""
+    mp3 = llm.neural_speech(text, lang)
+    return base64.b64encode(mp3).decode() if mp3 else None
+
+
 def tts_b64(idx: int, text: str, lang: str):
     """Natural voice for message idx (made once, cached); None -> the browser voice is used."""
     cache = st.session_state.setdefault("tts", {})
@@ -460,10 +467,13 @@ if st.session_state.voice and st.session_state.result is None:
         idx, text = -1, t["v_greet"]
     else:
         text = ""
-    # the browser's voice: it starts at once and stays the same for the whole conversation
-    # (the Gemini voice took seconds per reply and fell back to another voice when its quota ran out)
+    # a natural neural voice that is ready in about a second and has no small quota (the Gemini voice
+    # took several seconds and switched to another voice when its quota ran out); the browser's voice
+    # is used only if it cannot be reached
+    audio = neural_b64(text, lang) if text else None
     res = voice.loop({
-        "id": f"{idx}-{st.session_state.voice_nonce}", "text": text, "audio": None, "lang": lang,
+        "id": f"{idx}-{st.session_state.voice_nonce}", "text": text, "audio": audio, "mime": "audio/mpeg",
+        "lang": lang,
         "final": bool(st.session_state.ready) and idx >= st.session_state.voice_from,
         "labels": {"listening": t["v_listening"], "thinking": t["v_thinking"], "speaking": t["v_speaking"],
                    "end": t["v_end"], "hint": t["v_hint"], "mic": t["v_mic"], "paused": t["v_paused"],
@@ -499,7 +509,7 @@ else:
 if (say := st.session_state.pop("say", None)) and speak and not st.session_state.voice:
     i = len(st.session_state.messages) - 1
     said = (st.session_state.messages[i].get("spoken") or say).replace("*", "")
-    voice.play({"id": f"say-{i}", "text": said, "audio": None, "lang": lang})  # browser voice: instant
+    voice.play({"id": f"say-{i}", "text": said, "audio": neural_b64(said, lang), "mime": "audio/mpeg", "lang": lang})
 
 if err := st.session_state.pop("error", None):
     st.error(err)

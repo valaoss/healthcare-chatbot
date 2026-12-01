@@ -32,8 +32,9 @@ hospital department and home-care advice. Life-threatening symptoms are detected
 - **Voice chat**: one button starts a hands-free conversation. The browser's own speech recognition
   turns speech into text while the patient talks (live transcript, no waiting); a short silence sends the
   answer. If the browser cannot recognise speech, the recording is transcribed by Gemini instead. Replies
-  are read with the browser's voice (instant, the same voice all session), in a shorter, more natural
-  spoken wording. Buttons mute the voice or the microphone. If transcription fails, voice chat closes
+  are read with a natural neural voice (Microsoft Edge read-aloud voices via `edge-tts`: free, no key,
+  about one second per reply, the same voice all session), in a shorter, more natural spoken wording;
+  the browser's own voice is the fallback. Buttons mute the voice or the microphone. If transcription fails, voice chat closes
   and the chat box returns. Text mode can also read replies aloud.
 - **Doctor report (PDF)**: a clinical-style summary for the doctor — patient data, chief complaint,
   history of present illness, anamnesis, positive / negative findings, assessment, plan and the full
@@ -171,4 +172,5 @@ deleted with **New assessment** or when the browser tab is closed. Messages and 
 the Google Gemini API (and to NVIDIA when the backup is active); do not enter real personal identifiers.
 Earlier assessments (date, complaint, urgency, department) are stored only in the user's browser
 (`localStorage`); they are sent to Gemini as context only while that user is chatting, and **My history →
-Delete history** removes them. For the map only the coordinates (or the typed place name) are sent to OpenStreetMap, never the conversation.
+Delete history** removes them. In voice chat the browser's speech recognition (in Chrome, a Google service) hears the
+patient, and only the assistant's own questions are sent to Microsoft's read-aloud service to be spoken. For the map only the coordinates (or the typed place name) are sent to OpenStreetMap, never the conversation.

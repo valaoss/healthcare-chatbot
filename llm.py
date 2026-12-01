@@ -745,6 +745,32 @@ TTS_VOICE = {"tr": "Kore", "en": "Aoede"}
 _TTS_OFF_UNTIL = 0.0  # after a quota error, use the browser voice for a while
 
 
+NEURAL_VOICE = {"tr": "tr-TR-EmelNeural", "en": "en-US-JennyNeural"}
+
+
+def neural_speech(text: str, lang: str = "en", timeout: float = 8.0) -> bytes | None:
+    """A natural neural voice (Microsoft Edge "read aloud", free, no key) as MP3 bytes, in about a
+    second. Returns None when it is not reachable; the browser's voice is used instead."""
+    text = re.sub(r"[*_#`]", "", text or "").strip()
+    if not text:
+        return None
+    try:
+        import asyncio
+        import edge_tts
+
+        async def run():
+            out = b""
+            async for chunk in edge_tts.Communicate(text, NEURAL_VOICE[lang], rate="+6%").stream():
+                if chunk["type"] == "audio":
+                    out += chunk["data"]
+            return out
+
+        audio = asyncio.run(asyncio.wait_for(run(), timeout))
+        return audio or None
+    except Exception:
+        return None
+
+
 def speak(text: str, lang: str = "en") -> bytes | None:
     """Natural-sounding speech for a reply, as WAV bytes (24 kHz mono). Returns None when the speech
     model is unavailable (e.g. its small free quota is used up); the browser voice is used instead."""
