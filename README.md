@@ -104,7 +104,7 @@ Note: everyone who opens the public link uses the same free Gemini quota.
 pytest -v
 ```
 
-51 tests: 28 red-flag unit tests, 11 offline fallback/parsing tests, 6 offline and 6 live scenarios.
+61 tests: 28 red-flag unit tests, 21 offline tests of the model fallback and interview checks, 6 offline and 6 live scenarios.
 Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
 
 - `test_red_flags.py`, `test_llm_fallback.py` and the `test_red_flag_layer` scenarios run **offline**.
@@ -123,20 +123,19 @@ Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
 
 | | |
 |---|---|
-| Home screen (Turkish) | ![home](screenshots/01_home_tr.jpg) |
-| Follow-up questions (English) | ![chat](screenshots/02_chat_en.jpg) |
-| Triage result card | ![result](screenshots/03_result_card.jpg) |
-| Home-care advice and downloads | ![download](screenshots/04_result_download.jpg) |
-| Reasoning-driven interview | ![interview](screenshots/06_chat_reasoning.jpg) |
-| Result card with evidence for / against | ![card](screenshots/07_result_card.jpg) |
-| Red-flag emergency warning | ![red flag](screenshots/05_red_flag_tr.jpg) |
+| Home screen | ![home](screenshots/01_home.jpg) |
+| Interview | ![chat](screenshots/02_chat.jpg) |
+| Result card | ![result](screenshots/03_result_card.jpg) |
+| Result details and downloads | ![details](screenshots/04_result_details.jpg) |
+| Red-flag emergency warning | ![red flag](screenshots/05_red_flag.jpg) |
 
 ## How it works
 
 1. Every user message is first checked by `red_flags.check()`. If a red flag is found, a red
    "Call 112" banner is shown at once and the AI is not consulted for that message.
-2. Otherwise the conversation is sent to Gemini, which returns a structured turn (hidden `thought`,
-   `still_unknown`, `reply`, `done`); only `reply` is shown, and `done` marks the end of the interview.
+2. Otherwise the conversation is sent to Gemini, which proposes the next question as a structured turn
+   (`thought`, `facts`, `asking`, `answer`, `reply`, `done`). The code keeps the interview state and rejects
+   repeated, already-answered or premature-finish proposals before anything is shown.
 3. "Finish assessment" sends the whole conversation to Gemini with a JSON schema and gets
    the triage result. `red_flags.enforce()` raises urgency to `EMERGENCY` if needed.
 4. The result is shown as a card and can be downloaded as PDF or TXT.
