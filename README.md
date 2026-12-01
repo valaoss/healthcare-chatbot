@@ -29,6 +29,11 @@ hospital department and home-care advice. Life-threatening symptoms are detected
 - **Doctor report (PDF)**: a clinical-style summary for the doctor — patient data, chief complaint,
   history of present illness, anamnesis, positive / negative findings, assessment, plan and the full
   conversation transcript
+- **Nearby healthcare map**: after the result, the nearest emergency departments, hospitals, clinics and
+  pharmacies are shown on a map with distance, phone and Google Maps directions. The location comes from the
+  browser (with permission) or a typed city / district; data is from OpenStreetMap (Nominatim, with the
+  Overpass API as fallback) — free, no API key. The list is ordered by urgency (emergency → ER first,
+  home care → pharmacy first)
 - **Structured interview and differential-style result**: supporting / contradicting findings,
   serious conditions to exclude and tests a doctor may order
 - **Red-flag detection** (chest pain, shortness of breath, loss of consciousness, stroke signs,
@@ -49,10 +54,12 @@ code/
 ├── red_flags.py       # Rule-based emergency detection (LLM-independent)
 ├── report_export.py   # PDF / TXT export of the result + doctor report
 ├── voice.py           # Browser voice-chat component (play, listen, detect silence)
+├── places.py          # Nearby hospitals / pharmacies (OpenStreetMap) + browser location button
 ├── i18n.py            # Turkish / English UI texts
 ├── fonts/             # DejaVu fonts (Turkish characters in PDF)
 ├── tests/
 │   ├── test_red_flags.py   # 28 unit tests for the red-flag module
+│   ├── test_places.py      # offline tests for distance, parsing and urgency ordering
 │   ├── test_llm_fallback.py # offline tests for the Gemini fallback and NVIDIA backup
 │   └── test_scenarios.py   # 6 end-to-end triage scenarios
 ├── screenshots/       # screenshots used in the report / slides
@@ -110,7 +117,7 @@ Note: everyone who opens the public link uses the same free Gemini quota.
 pytest -v
 ```
 
-61 tests: 28 red-flag unit tests, 21 offline tests of the model fallback and interview checks, 6 offline and 6 live scenarios.
+67 tests: 28 red-flag unit tests, 21 offline tests of the model fallback and interview checks, 6 map-helper tests, 6 offline and 6 live scenarios.
 Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
 
 - `test_red_flags.py`, `test_llm_fallback.py` and the `test_red_flag_layer` scenarios run **offline**.
@@ -151,3 +158,4 @@ Live demo: <https://baran-goktug-healthcare-chatbot.streamlit.app>
 No data is stored on disk: the conversation lives only in the Streamlit session and is
 deleted with **New assessment** or when the browser tab is closed. Messages and voice recordings are sent to
 the Google Gemini API (and to NVIDIA when the backup is active); do not enter real personal identifiers.
+For the map only the coordinates (or the typed place name) are sent to OpenStreetMap, never the conversation.

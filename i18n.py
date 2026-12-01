@@ -81,6 +81,23 @@ TEXT = {
         "patient_word": "Hasta", "assistant_word": "Asistan",
         "doctor_note": "Bu rapor bir yapay zekâ ön tarama aracı tarafından hastanın kendi beyanından üretilmiştir. "
                        "Muayene, vital bulgu veya tetkik içermez; tanı değildir.",
+        "map_title": "Yakındaki sağlık kuruluşları",
+        "map_sub": "Konumunuzu paylaşın veya il / ilçe yazın. Konum yalnızca harita araması için kullanılır.",
+        "map_locate": "📍 Konumumu kullan",
+        "map_wait": "Konum alınıyor...",
+        "map_city": "İl / ilçe yazın (ör. Kadıköy, İstanbul)",
+        "map_here": "Konumunuz",
+        "map_you": "Siz",
+        "map_denied": "Konum alınamadı. İzin verin veya il / ilçe yazın.",
+        "map_notfound": "Bu yer bulunamadı. Başka bir yazım deneyin.",
+        "map_loading": "Yakındaki kuruluşlar aranıyor...",
+        "map_error": "Harita servisine şu an ulaşılamadı. Biraz sonra tekrar deneyin.",
+        "map_none": "Yakında kayıtlı sağlık kuruluşu bulunamadı.",
+        "map_route": "Yol tarifi",
+        "map_pharmacy_note": "Veriler OpenStreetMap'ten gelir; eksik olabilir. Nöbetçi eczane için e-Devlet "
+                             "(turkiye.gov.tr) veya il eczacı odası sitesine bakın. Acil durumda 112'yi arayın.",
+        "kind_emergency": "Acil servis", "kind_hospital": "Hastane",
+        "kind_clinic": "Poliklinik / ASM", "kind_pharmacy": "Eczane",
     },
     "en": {
         "title": "Symptom Pre-Assessment Assistant",
@@ -162,6 +179,23 @@ TEXT = {
         "patient_word": "Patient", "assistant_word": "Assistant",
         "doctor_note": "This report was produced by an AI pre-screening tool from the patient's own statements. "
                        "It contains no examination, vital signs or test results and is not a diagnosis.",
+        "map_title": "Nearby healthcare",
+        "map_sub": "Share your location or type a city / district. The location is only used for the map search.",
+        "map_locate": "📍 Use my location",
+        "map_wait": "Getting location...",
+        "map_city": "Type a city / district (e.g. Kadıköy, Istanbul)",
+        "map_here": "Your location",
+        "map_you": "You",
+        "map_denied": "Could not get your location. Allow it or type a city / district.",
+        "map_notfound": "Place not found. Try another spelling.",
+        "map_loading": "Searching nearby places...",
+        "map_error": "The map service is not reachable right now. Please try again shortly.",
+        "map_none": "No healthcare places found nearby.",
+        "map_route": "Directions",
+        "map_pharmacy_note": "Data comes from OpenStreetMap and may be incomplete. For the on-duty pharmacy see "
+                             "e-Devlet (turkiye.gov.tr) or the local pharmacists' chamber. In an emergency call 112.",
+        "kind_emergency": "Emergency dept.", "kind_hospital": "Hospital",
+        "kind_clinic": "Clinic", "kind_pharmacy": "Pharmacy",
     },
 }
 

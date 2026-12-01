@@ -7,8 +7,10 @@ import base64
 import html
 import re
 
+import pandas as pd
 import streamlit as st
 import llm
+import places
 import red_flags
 import report_export
 import voice
@@ -157,6 +159,63 @@ def section(title, items=None):
         st.markdown("\n".join(f"- {x}" for x in items))
 
 
+def show_places(result, lang):
+    """Nearby emergency departments, hospitals and pharmacies on a map (OpenStreetMap)."""
+    t = TEXT[lang]
+    with st.container(border=True):
+        st.markdown(f"<div class='card-title'>{html.escape(t['map_title'])}</div>"
+                    f"<div class='why'>{html.escape(t['map_sub'])}</div>", unsafe_allow_html=True)
+        c1, c2 = st.columns([1, 1.4], vertical_alignment="center")
+        with c1:
+            res = places.locate_button(t["map_locate"], t["map_wait"])
+        loc, err = getattr(res, "loc", None), getattr(res, "error", None)
+        if loc:
+            st.session_state.place = (loc["lat"], loc["lon"], t["map_here"])
+        if err:
+            st.caption(t["map_denied"])
+        with c2:
+            q = st.text_input(t["map_city"], placeholder=t["map_city"], label_visibility="collapsed",
+                              key="placeQ").strip()
+        if q and q != st.session_state.get("placeQdone"):
+            st.session_state.placeQdone = q
+            try:
+                hit = places.geocode(q)
+            except Exception:
+                hit = None
+            if hit:
+                st.session_state.place = hit
+            else:
+                st.caption(t["map_notfound"])
+        place = st.session_state.get("place")
+        if not place:
+            return
+        lat, lon, label = place
+        try:
+            with st.spinner(t["map_loading"]):
+                found = places.nearby(round(lat, 3), round(lon, 3))
+        except Exception:
+            st.warning(t["map_error"])
+            return
+        ranked = places.rank(found, result["urgency"])
+        if not ranked:
+            st.caption(t["map_none"])
+            return
+        pts = [{"lat": p["lat"], "lon": p["lon"], "color": places.COLORS[p["kind"]], "size": 60} for p in ranked]
+        pts.append({"lat": lat, "lon": lon, "color": "#111111", "size": 90})
+        st.map(pd.DataFrame(pts), latitude="lat", longitude="lon", color="color", size="size", zoom=12, height=320)
+        st.markdown(" ".join(f"<span class='pill' style='background:{places.COLORS[k]};color:#fff'>"
+                             f"{html.escape(t['kind_' + k])}</span>" for k in places.COLORS)
+                    + f" <span class='pill' style='background:#111;color:#fff'>{html.escape(t['map_you'])}</span>",
+                    unsafe_allow_html=True)
+        lines = []
+        for p in ranked[:10]:
+            phone = f" · [{p['phone']}](tel:{re.sub(r'[^0-9+]', '', p['phone'])})" if p["phone"] else ""
+            lines.append(f"- **{p['name']}** — {t['kind_' + p['kind']]}, {p['km']:.1f} km · "
+                         f"[{t['map_route']}]({places.directions_url(p['lat'], p['lon'])}){phone}")
+        st.markdown("\n".join(lines))
+        st.caption(t["map_pharmacy_note"])
+
+
 def show_result(result, lang):
     t = TEXT[lang]
     u = URGENCY[result["urgency"]]
@@ -208,6 +267,7 @@ def show_result(result, lang):
                            "triage_result.pdf", "application/pdf", width="stretch")
         d2.download_button(t["download_txt"], report_export.to_text(result, lang).encode("utf-8"),
                            "triage_result.txt", "text/plain", width="stretch")
+    show_places(result, lang)
     with st.container(horizontal=True, horizontal_alignment="center"):
         st.button(t["new"], icon=":material/add:", on_click=reset, key="newAfter")
 
