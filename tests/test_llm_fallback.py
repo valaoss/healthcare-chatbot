@@ -136,10 +136,10 @@ def test_hidden_thought_is_not_shown_to_patient():
     assert llm._visible_reply("THOUGHT: x\nKaç yaşındasınız?") == "Kaç yaşındasınız?"
 
 
-def _turn(reply, asking="onset", done=False, **facts):
+def _turn(reply, asking="onset", done=False, answer="", **facts):
     base = dict.fromkeys(llm.Facts.model_fields, "")
     base.update(facts)
-    return llm.Turn(thought="t", facts=llm.Facts(**base), asking=asking, reply=reply, done=done)
+    return llm.Turn(thought="t", facts=llm.Facts(**base), asking=asking, answer=answer, reply=reply, done=done)
 
 
 ALL_KNOWN = dict.fromkeys(llm.REQUIRED, "x")
@@ -222,3 +222,23 @@ def test_topic_is_inferred_when_the_label_is_wrong():
     # medications already known: asking for the name is a follow-up
     assert llm._topic(_turn("Bu ilacın adı nedir?", asking="followup"), ["associated"], "") == "followup"
     assert llm._topic(_turn("How old are you?", asking="onset"), missing, "") == "onset"  # a valid label wins
+
+
+def test_patients_question_is_answered_and_routine_wording_is_fixed(monkeypatch):
+    raw = _turn("Yaşadığınız ağrı 1 üzerinden değerlendirdiğinizde ne kadar şiddetli?", asking="severity",
+                answer="Bu kadar kilo kaybı normal değildir, bir doktora görünmelisiniz.").model_dump_json()
+    monkeypatch.setattr(llm, "_with_backup", lambda gemini, backup: raw)
+    reply, done = llm.chat([{"role": "user", "content": "2 ayda 15 kilo verdim normal mi?"}], "tr")
+    assert reply == "Bu kadar kilo kaybı normal değildir, bir doktora görünmelisiniz. " + llm.CANNED["tr"]["severity"]
+    # no question from the patient: the answer field is ignored
+    reply, done = llm.chat([{"role": "user", "content": "başım ağrıyor"}], "tr")
+    assert reply == llm.CANNED["tr"]["severity"] and not done
+
+
+def test_severity_needs_a_number():
+    msgs = [{"role": "user", "content": "kulağım ağrıyor"},
+            {"role": "assistant", "content": "Şiddeti kaç?", "asking": "severity", "facts": {}},
+            {"role": "user", "content": "bugün hava çok güzel"}]
+    assert "severity" not in llm._known(msgs)
+    msgs[-1]["content"] = "6 gibi"
+    assert llm._known(msgs)["severity"] == "6 gibi"

@@ -61,21 +61,23 @@ You answer with a JSON object with these fields, in this order:
     risk         relevant family history or lifestyle (smoking, alcohol, work)
 - "asking": the ONE item of "facts" your question is about (its name), or "followup" when you are
   digging deeper into something the patient just said.
-- "reply": the message the patient sees, in {language}.
+- "answer": "" unless the patient's LAST message contains a question to you ("is this normal?",
+  "is it serious?", "what could it be?"). Then: ONE short, honest sentence in {language} that answers
+  it - say plainly when something is NOT normal and should be checked by a doctor; you may name
+  what it could be related to as a possibility that needs tests, never as a certain diagnosis.
+- "reply": the question the patient sees, in {language}.
 - "done": true only when every item except triggers and risk is filled, or in an emergency.
   "associated" and "discriminator" count only after you have ASKED them, even if the patient's
   first message already mentioned some symptoms.
 
 How to write "reply":
-1. By default "reply" is ONLY the question - one direct, focused sentence. Nothing before it.
-   No sympathy lines, no comments on the symptom, no restating what the patient said, no thanks.
-2. Add ONE short factual sentence before the question only when the patient asked a direct question
-   ("is this normal?", "is it serious?") - answer it honestly and plainly - or when they just
-   reported something that needs prompt medical attention. You may name what the symptoms could
-   be related to as a possibility that needs tests, never as a certain diagnosis, and never
-   prescribe medication.
-3. Exactly ONE question about ONE item: one question mark, no "and" / "or" joining two different
-   topics. Plain {language}, natural wording a doctor would really use, no medical jargon.
+1. "reply" is ONLY the question - one direct, focused sentence. Nothing before it. No sympathy
+   lines, no comments on the symptom, no restating what the patient said, no thanks. (Your answer
+   to the patient's own question goes in "answer", not here.) Never prescribe medication.
+2. Exactly ONE question about ONE item: one question mark, no "and" / "or" joining two different
+   topics. Plain {language}, natural wording a doctor would really use.
+3. Everyday words only - no medical terms (not "salivasyon", "nokturi", "dispne"). When you list
+   symptoms, name at most four.
 Good: "Baş ağrısı ne zaman başladı?"   "Düzenli kullandığınız bir ilaç var mı?"
 Bad:  "Daha önce baş ağrısı teşhisi kondu mu veya düzenli kullandığınız bir ilaç var mı?"
 
@@ -198,6 +200,7 @@ class Turn(BaseModel):
     thought: str
     facts: Facts
     asking: str
+    answer: str
     reply: str
     done: bool
 
@@ -205,6 +208,7 @@ class Turn(BaseModel):
 REQUIRED = ["onset", "character", "severity", "associated", "discriminator", "age", "sex", "history",
             "medications", "allergies"]
 MUST_ASK = ["associated", "discriminator"]  # filled only by an answer to a question about them
+FIXED_WORDING = ["severity", "sex", "allergies"]  # always asked in the built-in wording
 # plain, safe questions used when a model's own question is rejected twice
 CANNED = {
     "tr": {"age": "Kaç yaşındasınız?", "sex": "Cinsiyetiniz nedir?", "onset": "Şikâyetiniz ne zaman başladı?",
@@ -405,7 +409,8 @@ def _parse_turn(text: str):
         raw = data.get("facts") if isinstance(data.get("facts"), dict) else {}
         facts = {k: "" if raw.get(k) is None else str(raw.get(k)) for k in Facts.model_fields}
         return Turn(thought=str(data.get("thought") or ""), facts=Facts(**facts),
-                    asking=str(data.get("asking") or "followup"), reply=str(data["reply"]),
+                    asking=str(data.get("asking") or "followup"), answer=str(data.get("answer") or ""),
+                    reply=str(data["reply"]),
                     done=bool(data.get("done")))
     except ValueError:
         return None
@@ -429,6 +434,8 @@ def _known(messages) -> dict:
             known.setdefault(key, value)
         asking = m.get("asking")
         answer = messages[k + 1]["content"].strip() if k + 1 < len(messages) else ""
+        if asking == "severity" and not re.search(r"\d|bilm|know|emin değil|not sure", answer.lower()):
+            continue  # e.g. an off-topic reply: the question stays open
         if asking in REQUIRED and answer:
             known.setdefault(asking, answer)
     return known
@@ -543,7 +550,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
             text = _backup_call(provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON "
                                             f"object that matches this JSON schema:\n{schema}"}] + plain
                                 + [{"role": "system", "content": "Answer with the JSON object only "
-                                    "(thought, facts, asking, reply, done)."}], 0.3, json_mode=True)
+                                    "(thought, facts, asking, answer, reply, done)."}], 0.3, json_mode=True)
             if not _visible_reply(text):
                 raise RuntimeError(f"{provider['name']} returned an empty answer")
             return text
@@ -556,7 +563,7 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
         reply = _focus(_visible_reply(text), last_user)
         if READY_TAG in text:
             return reply, True
-        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), asking="",
+        loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), asking="", answer="",
                      reply=reply, done=False)
         missing = [k for k in REQUIRED if k not in known]
         loose.asking = _topic(loose, missing, last_user)
@@ -597,7 +604,20 @@ def chat(messages, lang: str = "en") -> tuple[str, bool]:
     if turn.done:
         return reply, True
     LAST_META = {"asking": turn.asking, "facts": facts}
-    return _focus(reply, last_user), False
+    question = _focus(reply, "")  # the question alone
+    # routine items are asked in fixed, clean wording (weak models phrase them clumsily)
+    pattern = dict(_SLOT_WORDS).get(turn.asking)
+    if turn.asking in FIXED_WORDING and pattern and re.search(pattern, question.lower()):
+        question = CANNED[lang][turn.asking]
+    # the answer to the patient's own question, if they asked one
+    answer = turn.answer.strip()
+    if "?" in last_user:
+        if not answer:  # older style: the model put its answer in front of the question
+            lead = _focus(reply, last_user)
+            answer = lead[: len(lead) - len(_focus(reply, ""))].strip() if lead.endswith(_focus(reply, "")) else ""
+        if answer and "?" not in answer:
+            return f"{answer} {question}", False
+    return question, False
 
 
 def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> str:
@@ -610,8 +630,9 @@ def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> 
     return (resp.text or "").strip()
 
 
-def triage(messages, lang: str = "en") -> dict:
-    """Return the structured triage result as a plain dict."""
+def triage(messages, lang: str = "en", fast: bool = False) -> dict:
+    """Return the structured triage result as a plain dict. With fast=True (an emergency was
+    detected) slow models are given up on quickly, so the caller can show its rule-only result."""
     conversation = "\n".join(
         f"{'Patient' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in messages
     )
@@ -619,14 +640,15 @@ def triage(messages, lang: str = "en") -> dict:
 
     def gemini():
         resp = _generate(prompt, types.GenerateContentConfig(
-            temperature=0.1, response_mime_type="application/json", response_schema=Triage))
+            temperature=0.1, response_mime_type="application/json", response_schema=Triage,
+            http_options=types.HttpOptions(timeout=20_000 if fast else 60_000)))
         return resp.parsed if resp.parsed is not None else Triage.model_validate(json.loads(resp.text))
 
     def backup(provider):
         schema = json.dumps(Triage.model_json_schema())
         raw = _backup_call(provider, [{"role": "user", "content": prompt + "\nReply ONLY with a JSON object "
                            f"that matches this JSON schema (urgency must be one of the enum values):\n{schema}"}],
-                           0.1, json_mode=True, timeout=180)  # the detailed assessment is long
+                           0.1, json_mode=True, timeout=25 if fast else 180)  # the detailed assessment is long
         return Triage.model_validate(_json_from(raw))
 
     return _with_backup(gemini, backup).model_dump(mode="json")

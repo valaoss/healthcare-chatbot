@@ -252,7 +252,7 @@ if st.session_state.result is None and (st.session_state.ready or asked >= 12):
     if finish:
         try:
             with st.spinner(t["analyzing"]):
-                result = llm.triage(st.session_state.messages, lang)
+                result = llm.triage(st.session_state.messages, lang, fast=bool(st.session_state.flags))
         except Exception as e:
             if not st.session_state.flags:
                 if isinstance(e, llm.MissingKeyError):
