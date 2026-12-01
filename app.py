@@ -38,7 +38,7 @@ st.markdown("""
 .st-key-topbar { flex-wrap: nowrap !important; padding-bottom: .4rem; border-bottom: 1px solid #F1F2F4; }
 .st-key-controls { flex-wrap: nowrap !important; }
 .brand { display: flex; align-items: center; gap: .55rem; white-space: nowrap; text-decoration: none; }
-.brand .mk { width: 30px; height: 30px; border-radius: 9px; background: #111; display: grid; place-items: center;
+.brand .mk { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
              box-shadow: 0 1px 2px rgba(0,0,0,.12); flex: none; }
 .brand .wm { font-size: 1.08rem; font-weight: 600; letter-spacing: -.025em; color: #111; line-height: 1; }
 .brand .wm small { display: block; font-size: .66rem; font-weight: 500; letter-spacing: .02em; color: #9CA3AF;
@@ -149,10 +149,10 @@ def rich(text: str) -> str:
 
 # ---------------- top bar ----------------
 # a stethoscope whose chest piece is a speech bubble: a chatbot that listens like a doctor
-LOGO = ('<svg width="30" height="30" viewBox="0 0 48 48"><g fill="none" stroke="#fff" stroke-width="2.6" '
+LOGO = ('<svg width="27" height="30" viewBox="8 5 36 40"><g fill="none" stroke="#111" stroke-width="2.6" '
         'stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v9a6 6 0 0 0 12 0V8"/>'
         '<path d="M18 23v5a7 7 0 0 0 7 7h2"/></g><path d="M29 28h9a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-3.5 '
-        '3.5h-4l-3.5 3v-3H29a3.5 3.5 0 0 1-3.5-3.5v-5A3.5 3.5 0 0 1 29 28z" fill="#F87171"/><g fill="#fff">'
+        '3.5h-4l-3.5 3v-3H29a3.5 3.5 0 0 1-3.5-3.5v-5A3.5 3.5 0 0 1 29 28z" fill="#E11D48"/><g fill="#fff">'
         '<circle cx="30.5" cy="34" r="1.3"/><circle cx="33.5" cy="34" r="1.3"/><circle cx="36.5" cy="34" r="1.3"/>'
         '</g></svg>')
 with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute", key="topbar"):
