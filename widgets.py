@@ -11,15 +11,27 @@ REGIONS = ["head", "throat", "chest", "abdomen", "pelvis", "arms", "legs", "back
 # ---------------- body map ----------------
 _BODY_HTML = """<div class="bm">
 <svg viewBox="0 0 200 400" role="img" aria-label="body map">
-  <ellipse class="r" data-k="head" cx="100" cy="40" rx="26" ry="30"/>
-  <rect class="r" data-k="throat" x="87" y="70" width="26" height="20" rx="7"/>
-  <rect class="r" data-k="chest" x="60" y="92" width="80" height="66" rx="20"/>
-  <rect class="r" data-k="abdomen" x="64" y="160" width="72" height="54" rx="12"/>
-  <rect class="r" data-k="pelvis" x="64" y="216" width="72" height="34" rx="14"/>
-  <rect class="r" data-k="arms" x="36" y="96" width="20" height="138" rx="10" transform="rotate(9 46 96)"/>
-  <rect class="r" data-k="arms" x="144" y="96" width="20" height="138" rx="10" transform="rotate(-9 154 96)"/>
-  <rect class="r" data-k="legs" x="66" y="252" width="31" height="142" rx="14"/>
-  <rect class="r" data-k="legs" x="103" y="252" width="31" height="142" rx="14"/>
+  <ellipse class="shadow" cx="100" cy="396" rx="46" ry="3.5"/>
+  <g class="r" data-k="head">
+    <path d="M100 8 C114 8 122 19 122 34 C122 46 117 55 110 60 C106 63 94 63 90 60 C83 55 78 46 78 34 C78 19 86 8 100 8 Z"/>
+    <ellipse cx="77.5" cy="36" rx="3.5" ry="7"/><ellipse cx="122.5" cy="36" rx="3.5" ry="7"/>
+  </g>
+  <path class="r" data-k="throat" d="M91 57 C95 62 105 62 109 57 C109 66 110 72 114 78 L86 78 C90 72 91 66 91 57 Z"/>
+  <path class="r" data-k="chest" d="M86 78 L114 78 C126 82 140 84 146 92 C148 96 146 104 142 112 L142 150 L58 150 L58 112 C54 104 52 96 54 92 C60 84 74 82 86 78 Z"/>
+  <path class="r" data-k="abdomen" d="M58 150 L142 150 C141 168 138 182 138 196 L140 210 L60 210 L62 196 C62 182 59 168 58 150 Z"/>
+  <path class="r" data-k="pelvis" d="M60 210 L140 210 C143 222 145 234 145 246 L104 257 Q100 260 96 257 L55 246 C55 234 57 222 60 210 Z"/>
+  <g class="r" data-k="arms"><path d="M53 93 C44 96 40 108 40 124 C39 140 37 152 36 164 C34 182 32 198 30 212 C26 220 24 230 26 238 C28 245 35 245 37 240 C39 232 41 224 42 214 C45 198 48 182 50 168 C52 152 53 136 54 118 Z"/><path d="M53 93 C44 96 40 108 40 124 C39 140 37 152 36 164 C34 182 32 198 30 212 C26 220 24 230 26 238 C28 245 35 245 37 240 C39 232 41 224 42 214 C45 198 48 182 50 168 C52 152 53 136 54 118 Z" transform="matrix(-1 0 0 1 200 0)"/></g>
+  <g class="r" data-k="legs"><path d="M55 246 C52 272 58 296 66 318 C62 334 63 352 72 376 L70 386 C68 391 72 394 80 394 L90 393 C93 391 90 384 87 378 C92 356 93 336 90 318 C93 300 96 280 96 257 Z"/><path d="M55 246 C52 272 58 296 66 318 C62 334 63 352 72 376 L70 386 C68 391 72 394 80 394 L90 393 C93 391 90 384 87 378 C92 356 93 336 90 318 C93 300 96 280 96 257 Z" transform="matrix(-1 0 0 1 200 0)"/></g>
+  <g class="d">
+    <path d="M92 31 Q95 29 97 31 M103 31 Q105 29 108 31 M96 46 Q100 49 104 46"/>
+    <path d="M88 85 Q76 86 64 93 M112 85 Q124 86 136 93"/>
+    <path d="M68 126 Q82 138 98 131 M132 126 Q118 138 102 131 M100 104 L100 178"/>
+    <path d="M78 164 Q100 168 122 164 M80 180 Q100 183 120 180"/>
+    <circle cx="100" cy="194" r="1.8"/>
+    <path d="M70 226 Q84 240 98 252 M130 226 Q116 240 102 252"/>
+    <path d="M38 162 Q43 160 49 164 M162 162 Q157 160 151 164"/>
+    <path d="M68 318 Q78 314 88 318 M132 318 Q122 314 112 318"/>
+  </g>
 </svg>
 <div class="side"><div class="lbl"></div><div class="chips"></div></div>
 </div>"""
@@ -27,9 +39,13 @@ _BODY_HTML = """<div class="bm">
 _BODY_CSS = """
 .bm { display: flex; align-items: center; justify-content: center; gap: 1.6rem; flex-wrap: wrap;
       font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif; }
-svg { width: 150px; height: 300px; }
-.r { fill: #F3F4F6; stroke: #E5E7EB; stroke-width: 1.5; cursor: pointer; transition: fill .15s; }
+svg { width: 170px; height: 340px; overflow: visible; }
+.r { fill: #F3F4F6; stroke: #D9DCE1; stroke-width: 1.2; stroke-linejoin: round; cursor: pointer;
+     transition: fill .15s, stroke .15s; }
 .r.on { fill: #111; stroke: #111; }
+.d { fill: none; stroke: #C9CDD3; stroke-width: 1; stroke-linecap: round; pointer-events: none; }
+.d circle { fill: #C9CDD3; stroke: none; }
+.shadow { fill: #F3F4F6; }
 .side { display: flex; flex-direction: column; gap: .7rem; max-width: 260px; }
 .lbl { font-size: .95rem; color: #6B7280; min-height: 1.4rem; }
 .lbl b { color: #111; font-weight: 600; }
@@ -37,7 +53,7 @@ svg { width: 150px; height: 300px; }
 .chips button { border: 1px solid #E5E7EB; background: #fff; color: #111; border-radius: 999px;
                 padding: .4rem .9rem; font: 500 .85rem 'Inter', -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
 .chips button:hover { background: #111; color: #fff; border-color: #111; }
-@media (max-width: 520px) { svg { width: 120px; height: 240px; } .side { max-width: 100%; align-items: center; } }
+@media (max-width: 520px) { svg { width: 130px; height: 260px; } .side { max-width: 100%; align-items: center; } }
 """
 
 _BODY_JS = r"""

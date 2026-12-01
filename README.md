@@ -37,7 +37,7 @@ hospital department and home-care advice. Life-threatening symptoms are detected
   history of present illness, anamnesis, positive / negative findings, assessment, plan and the full
   conversation transcript
 - **Nearby healthcare map**: after the result, the nearest emergency departments, hospitals, clinics and
-  pharmacies are shown on a map with distance, phone and Google Maps directions. The location comes from the
+  pharmacies are shown on a map (hover a point for name, type and distance) with distance, phone and Google Maps directions. The location comes from the
   browser (with permission) or a typed city / district; data is from OpenStreetMap (Nominatim, with the
   Overpass API as fallback) — free, no API key. The list is ordered by urgency (emergency → ER first,
   home care → pharmacy first)

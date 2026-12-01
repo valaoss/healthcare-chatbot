@@ -14,18 +14,29 @@ function bestVoice(lang) {
 function say(S, data, done) {
   try { S.audio && S.audio.pause(); } catch (e) {}
   try { speechSynthesis.cancel(); } catch (e) {}
+  clearTimeout(S.sayTimer);
+  // `done` runs exactly once. Browsers sometimes never fire onended / onend (autoplay blocked,
+  // Chrome speech-synthesis bug), which used to leave the voice chat stuck on "speaking".
+  let fin = false;
+  const finish = () => { if (fin) return; fin = true; clearTimeout(S.sayTimer); S.skip = null; done(); };
+  const guard = ms => { clearTimeout(S.sayTimer); S.sayTimer = setTimeout(finish, ms); };
+  S.skip = () => { try { S.audio && S.audio.pause(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} finish(); };
+  guard(4000 + (data.text || '').length * 110);
   const browser = () => {
-    if (!data.text || !window.speechSynthesis) { done(); return; }
+    if (fin) return;
+    if (!data.text || !window.speechSynthesis) { finish(); return; }
     const u = new SpeechSynthesisUtterance(data.text);
     u.lang = data.lang === 'tr' ? 'tr-TR' : 'en-US';
     const v = bestVoice(data.lang); if (v) u.voice = v;
-    u.rate = 1.0; u.onend = done; u.onerror = done;
-    speechSynthesis.speak(u);
+    u.rate = 1.0; u.onend = finish; u.onerror = finish;
+    S.utt = u;  // keep a reference: Chrome may drop onend of a garbage-collected utterance
+    setTimeout(() => { if (!fin) speechSynthesis.speak(u); }, 60);  // speak right after cancel can hang
   };
   if (data.audio) {
-    S.audio = new Audio('data:audio/wav;base64,' + data.audio);
-    S.audio.onended = done;
-    S.audio.play().catch(browser);
+    const a = S.audio = new Audio('data:audio/wav;base64,' + data.audio);
+    a.onended = finish; a.onerror = browser;
+    a.onloadedmetadata = () => { if (isFinite(a.duration)) guard(a.duration * 1000 + 2500); };
+    a.play().catch(browser);
   } else browser();
 }
 """
@@ -46,13 +57,14 @@ export default function (component) {
     label.textContent = { listening: L.listening, thinking: L.thinking, speaking: L.speaking }[s] || '';
   }
   function stopAll() {
-    S.cancelled = true;
+    S.cancelled = true; clearTimeout(S.sayTimer);
     try { S.audio && S.audio.pause(); } catch (e) {}
     try { speechSynthesis.cancel(); } catch (e) {}
     try { S.rec && S.rec.state !== 'inactive' && S.rec.stop(); } catch (e) {}
     if (S.stream) { S.stream.getTracks().forEach(t => t.stop()); S.stream = null; }
   }
   end.onclick = () => { stopAll(); S.handled = null; setTriggerValue('stop', Date.now()); };
+  orb.onclick = () => { if (S.state === 'speaking' && S.skip) S.skip(); };  // tap to interrupt and answer
 
   function toB64(blob) {
     return new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
@@ -94,8 +106,8 @@ export default function (component) {
       let s = 0; for (const v of buf) s += v * v;
       const rms = Math.sqrt(s / buf.length), now = performance.now();
       if (now - start < 350) { noise = (noise * n + rms) / (n + 1); n++; }
-      const thr = Math.min(0.06, Math.max(0.015, noise * 3));
-      if (rms > thr) { voiced++; last = now; if (voiced > 4) spoke = true; }
+      const thr = Math.min(0.04, Math.max(0.01, noise * 2.5));
+      if (rms > thr) { voiced++; last = now; if (voiced > 3) spoke = true; }
       orb.style.setProperty('--lvl', Math.min(1, rms * 10).toFixed(3));
       if (spoke && now - last > 1300) rec.stop();
       else if (!spoke && now - start > 20000) rec.stop();
@@ -138,7 +150,7 @@ _CSS = """
        box-shadow: 0 12px 36px rgba(37, 99, 235, .35); transform: scale(calc(1 + var(--lvl) * .4));
        transition: transform .08s linear; }
 .orb.thinking { animation: think 1.1s ease-in-out infinite; filter: saturate(.5) brightness(1.1); }
-.orb.speaking { animation: breathe 1.5s ease-in-out infinite; }
+.orb.speaking { animation: breathe 1.5s ease-in-out infinite; cursor: pointer; }
 .orb.off { filter: grayscale(1); }
 @keyframes think { 50% { transform: scale(.9); opacity: .6; } }
 @keyframes breathe { 50% { transform: scale(1.12); } }

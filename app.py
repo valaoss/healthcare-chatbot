@@ -11,6 +11,7 @@ import time
 import uuid
 
 import pandas as pd
+import pydeck as pdk
 import streamlit as st
 import llm
 import places
@@ -286,9 +287,25 @@ def show_places(result, lang):
         if not ranked:
             st.caption(t["map_none"])
             return
-        pts = [{"lat": p["lat"], "lon": p["lon"], "color": places.COLORS[p["kind"]], "size": 60} for p in ranked]
-        pts.append({"lat": lat, "lon": lon, "color": "#111111", "size": 90})
-        st.map(pd.DataFrame(pts), latitude="lat", longitude="lon", color="color", size="size", zoom=12, height=320)
+        def rgb(h):
+            return [int(h[i:i + 2], 16) for i in (1, 3, 5)] + [230]
+
+        pts = [{"lat": p["lat"], "lon": p["lon"], "rgb": rgb(places.COLORS[p["kind"]]), "r": 70,
+                "name": html.escape(p["name"]), "kind": html.escape(t["kind_" + p["kind"]]),
+                "info": html.escape(f"{p['km']:.1f} km" + (f" · {p['phone']}" if p["phone"] else ""))}
+               for p in ranked]
+        pts.append({"lat": lat, "lon": lon, "rgb": [17, 17, 17, 255], "r": 90,
+                    "name": html.escape(t["map_you"]), "kind": html.escape(label or ""), "info": ""})
+        layer = pdk.Layer("ScatterplotLayer", data=pd.DataFrame(pts), get_position="[lon, lat]",
+                          get_fill_color="rgb", get_radius="r", radius_min_pixels=6, radius_max_pixels=14,
+                          stroked=True, get_line_color=[255, 255, 255], line_width_min_pixels=2,
+                          pickable=True, auto_highlight=True)
+        tip = {"html": "<b>{name}</b><br/><span style='opacity:.8'>{kind}</span><br/>{info}",
+               "style": {"backgroundColor": "#111", "color": "#fff", "fontSize": "12px", "borderRadius": "8px",
+                         "padding": "6px 9px", "fontFamily": "Inter, sans-serif"}}
+        st.pydeck_chart(pdk.Deck(layers=[layer], tooltip=tip, map_style="light",
+                                 initial_view_state=pdk.ViewState(latitude=lat, longitude=lon, zoom=12)),
+                        height=340)
         st.markdown(" ".join(f"<span class='pill' style='background:{places.COLORS[k]};color:#fff'>"
                              f"{html.escape(t['kind_' + k])}</span>" for k in places.COLORS)
                     + f" <span class='pill' style='background:#111;color:#fff'>{html.escape(t['map_you'])}</span>",
