@@ -60,8 +60,9 @@ You answer with a JSON object with these fields, in this order:
     allergies
     risk         relevant family history or lifestyle (smoking, alcohol, work)
 - "hypotheses": the 2-4 causes you are currently considering, most likely first, each with a rough
-  probability "p" (whole number 0-100; together at most 100). "name" in everyday {language} (e.g.
-  "Migren", "Gerilim tipi baş ağrısı"). Update them after every answer; always include a serious cause
+  probability "p" (whole number 0-100; together at most 100). "name" MUST be in everyday {language},
+  even if earlier messages were in another language (Turkish e.g. "Migren", "İnme"; English e.g.
+  "Migraine", "Stroke"). Update them after every answer; always include a serious cause
   when it is still possible. Use [] while there is no complaint yet.
 - "recall": "" unless EARLIER ASSESSMENTS are listed below and the current complaint is the same as or
   clearly related to one of them. Then ONE short sentence in {language} that mentions it (e.g. "Geçen
@@ -73,6 +74,10 @@ You answer with a JSON object with these fields, in this order:
   it - say plainly when something is NOT normal and should be checked by a doctor; you may name
   what it could be related to as a possibility that needs tests, never as a certain diagnosis.
 - "reply": the question the patient sees, in {language}.
+- "spoken": the same question as you would SAY it aloud on the phone: warm, natural and short, in
+  {language}. Different words are welcome (e.g. reply "Ağrının şiddeti 1-10 arası kaç?" -> spoken
+  "Peki ağrınız ne kadar şiddetli, bire on üzerinden kaç dersiniz?"), but the same meaning and still
+  ONE question.
 - "done": true only when every item except triggers and risk is filled, or in an emergency.
   "associated" and "discriminator" count only after you have ASKED them, even if the patient's
   first message already mentioned some symptoms.
@@ -223,6 +228,7 @@ class Turn(BaseModel):
     asking: str
     answer: str
     reply: str
+    spoken: str
     done: bool
 
 
@@ -463,7 +469,7 @@ def _parse_turn(text: str):
         facts = {k: "" if raw.get(k) is None else str(raw.get(k)) for k in Facts.model_fields}
         return Turn(thought=str(data.get("thought") or ""), facts=Facts(**facts),
                     asking=str(data.get("asking") or "followup"), answer=str(data.get("answer") or ""),
-                    reply=str(data["reply"]), done=bool(data.get("done")),
+                    reply=str(data["reply"]), done=bool(data.get("done")), spoken=str(data.get("spoken") or ""),
                     hypotheses=_hyp(data.get("hypotheses")), recall=str(data.get("recall") or ""))
     except ValueError:
         return None
@@ -473,7 +479,7 @@ def _norm(text: str) -> str:
     return re.sub(r"\W+", " ", text.lower()).strip()
 
 
-LAST_META: dict = {}  # {"asking": item, "facts": {...}} for the reply chat() just returned
+LAST_META: dict = {}  # {"asking": item, "facts": {...}, "spoken": str} for the reply chat() just returned
 LAST_HYP: list = []   # the model's current hypotheses [{name, p}] (live probability panel)
 
 
@@ -606,7 +612,7 @@ def chat(messages, lang: str = "en", past: str = "") -> tuple[str, bool]:
             text = _backup_call(provider, [{"role": "system", "content": system + "\nReply ONLY with a JSON "
                                             f"object that matches this JSON schema:\n{schema}"}] + plain
                                 + [{"role": "system", "content": "Answer with the JSON object only "
-                                    "(thought, facts, hypotheses, recall, asking, answer, reply, done)."}], 0.3, json_mode=True)
+                                    "(thought, facts, hypotheses, recall, asking, answer, reply, spoken, done)."}], 0.3, json_mode=True)
             if not _visible_reply(text):
                 raise RuntimeError(f"{provider['name']} returned an empty answer")
             return text
@@ -620,7 +626,7 @@ def chat(messages, lang: str = "en", past: str = "") -> tuple[str, bool]:
         if READY_TAG in text:
             return reply, True
         loose = Turn(thought="", facts=Facts(**dict.fromkeys(Facts.model_fields, "")), hypotheses=[], recall="", asking="", answer="",
-                     reply=reply, done=False)
+                     reply=reply, spoken="", done=False)
         missing = [k for k in REQUIRED if k not in known]
         loose.asking = _topic(loose, missing, last_user)
         if any("asking" in m for m in messages) and _check(loose, messages, missing):
@@ -667,6 +673,7 @@ def chat(messages, lang: str = "en", past: str = "") -> tuple[str, bool]:
     pattern = dict(_SLOT_WORDS).get(turn.asking)
     if turn.asking in FIXED_WORDING and pattern and re.search(pattern, question.lower()):
         question = CANNED[lang][turn.asking]
+    spoken = _spoken(turn.spoken)
     # the answer to the patient's own question, if they asked one
     answer = turn.answer.strip()
     if "?" in last_user:
@@ -675,11 +682,21 @@ def chat(messages, lang: str = "en", past: str = "") -> tuple[str, bool]:
             answer = lead[: len(lead) - len(_focus(reply, ""))].strip() if lead.endswith(_focus(reply, "")) else ""
         if answer and "?" not in answer:
             question = f"{answer} {question}"
+            spoken = spoken and f"{answer} {spoken}"
     recall = turn.recall.strip()
     replies = sum(m["role"] == "assistant" for m in messages)
     if past and recall and replies < 2 and "?" not in recall and recall not in question:
         question = f"{recall} {question}"
+        spoken = spoken and f"{recall} {spoken}"
+    if spoken:
+        LAST_META["spoken"] = spoken  # what the voice chat says aloud (the screen shows `question`)
     return question, False
+
+
+def _spoken(text: str) -> str:
+    """The model's spoken paraphrase, if it is usable: one short question."""
+    text = (text or "").replace(READY_TAG, "").replace("*", "").strip()
+    return text if 0 < len(text) <= 220 and text.count("?") == 1 and text.endswith("?") else ""
 
 
 def transcribe(audio: bytes, lang: str = "en", mime_type: str = "audio/wav") -> str:

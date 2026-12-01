@@ -206,6 +206,7 @@ def show_history(lang):
 
 def hypotheses_panel(msgs, lang):
     """Live estimate of the possible causes, from the model's latest hypotheses."""
+    pct = (lambda p: f"%{p}") if lang == "tr" else (lambda p: f"{p}%")
     hyps = [m["hyp"] for m in msgs if m["role"] == "assistant" and m.get("hyp")]
     if not hyps:
         return
@@ -218,7 +219,7 @@ def hypotheses_panel(msgs, lang):
         name = html.escape(h["name"])
         rows += (f"<div class='it{' top' if i == 0 else ''}'><span class='nm' title='{name}'>{name}</span>"
                  f"<div class='tr'><div class='br' style='width:{h['p']}%'></div></div>"
-                 f"<span class='pc'>%{h['p']}{arrow}</span></div>")
+                 f"<span class='pc'>{pct(h['p'])}{arrow}</span></div>")
     t = TEXT[lang]
     st.markdown(f"<div class='hyp'><div class='hd'><b>{html.escape(t['hyp_title'].upper())}</b>"
                 f"<span>{html.escape(t['hyp_note'])}</span></div>{rows}</div>", unsafe_allow_html=True)
@@ -453,26 +454,34 @@ if st.session_state.voice and st.session_state.result is None:
     msgs = st.session_state.messages
     idx = len(msgs) - 1
     if idx >= st.session_state.voice_from and msgs[idx]["role"] == "assistant":
-        text = msgs[idx]["content"].replace("**", "")
-        audio = tts_b64(idx, text, lang)
+        # spoken in other, more natural words when the model gave them; the screen shows the exact question
+        text = (msgs[idx].get("spoken") or msgs[idx]["content"]).replace("*", "")
     elif not msgs:
         idx, text = -1, t["v_greet"]
-        audio = tts_b64(-1 if lang == "tr" else -2, text, lang)
     else:
-        text, audio = "", None
+        text = ""
+    # the browser's voice: it starts at once and stays the same for the whole conversation
+    # (the Gemini voice took seconds per reply and fell back to another voice when its quota ran out)
     res = voice.loop({
-        "id": f"{idx}-{st.session_state.voice_nonce}", "text": text, "audio": audio, "lang": lang,
+        "id": f"{idx}-{st.session_state.voice_nonce}", "text": text, "audio": None, "lang": lang,
         "final": bool(st.session_state.ready) and idx >= st.session_state.voice_from,
         "labels": {"listening": t["v_listening"], "thinking": t["v_thinking"], "speaking": t["v_speaking"],
-                   "end": t["v_end"], "hint": t["v_hint"], "mic": t["v_mic"]}})
+                   "end": t["v_end"], "hint": t["v_hint"], "mic": t["v_mic"], "paused": t["v_paused"],
+                   "spk_off": t["v_spk_off"], "spk_on": t["v_spk_on"],
+                   "mic_off": t["v_mic_off"], "mic_on": t["v_mic_on"]}})
     if res.stop:
         st.session_state.voice = False
         st.rerun()
-    if (u := res.utterance) and u.get("b64"):
-        said = voice_to_text(base64.b64decode(u["b64"]), u.get("mime") or "audio/webm")
+    if u := res.utterance:
+        # the browser usually recognises the speech itself (instant); otherwise Gemini transcribes the recording
+        said = (u.get("text") or "").strip()
+        if not said and u.get("b64"):
+            said = voice_to_text(base64.b64decode(u["b64"]), u.get("mime") or "audio/webm")
         if said:
             handle(said)
             st.session_state.pop("say", None)
+        elif st.session_state.get("error") == t["voice_error"]:
+            st.session_state.voice = False  # transcription is not working: show the chat box
         else:
             st.session_state.voice_nonce += 1  # nothing understood: listen again
         st.rerun()
@@ -489,8 +498,8 @@ else:
 # text mode with "read answers aloud": the newest reply in the natural voice
 if (say := st.session_state.pop("say", None)) and speak and not st.session_state.voice:
     i = len(st.session_state.messages) - 1
-    voice.play({"id": f"say-{i}", "text": say.replace("*", ""), "audio": tts_b64(i, say.replace("*", ""), lang),
-                "lang": lang})
+    said = (st.session_state.messages[i].get("spoken") or say).replace("*", "")
+    voice.play({"id": f"say-{i}", "text": said, "audio": None, "lang": lang})  # browser voice: instant
 
 if err := st.session_state.pop("error", None):
     st.error(err)

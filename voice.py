@@ -21,6 +21,7 @@ function say(S, data, done) {
   const finish = () => { if (fin) return; fin = true; clearTimeout(S.sayTimer); S.skip = null; done(); };
   const guard = ms => { clearTimeout(S.sayTimer); S.sayTimer = setTimeout(finish, ms); };
   S.skip = () => { try { S.audio && S.audio.pause(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} finish(); };
+  if (S.spkOff) { setTimeout(finish, 0); return; }  // speaker muted: the text is on screen
   guard(4000 + (data.text || '').length * 110);
   const browser = () => {
     if (fin) return;
@@ -49,18 +50,33 @@ export default function (component) {
   const L = data.labels;
   const S = window.__semptomVoice || (window.__semptomVoice = { handled: null, state: 'thinking' });
   hint.textContent = L.hint;
-  const end = root.querySelector('.end');
+  const end = root.querySelector('.end'), spk = root.querySelector('.spk'), mic = root.querySelector('.mic');
+  const heard = root.querySelector('.heard');
   end.textContent = L.end;
+  const paint = () => {
+    spk.classList.toggle('off', !!S.spkOff); mic.classList.toggle('off', !!S.micOff);
+    spk.title = S.spkOff ? L.spk_on : L.spk_off; mic.title = S.micOff ? L.mic_on : L.mic_off;
+    spk.setAttribute('aria-label', spk.title); mic.setAttribute('aria-label', mic.title);
+  };
+  paint();
 
   function setState(s) {
     S.state = s; orb.className = 'orb ' + s;
-    label.textContent = { listening: L.listening, thinking: L.thinking, speaking: L.speaking }[s] || '';
+    label.textContent = { listening: L.listening, thinking: L.thinking, speaking: L.speaking, paused: L.paused }[s] || '';
+    if (s !== 'listening') heard.textContent = '';
   }
+  spk.onclick = () => { S.spkOff = !S.spkOff; paint(); if (S.spkOff && S.state === 'speaking' && S.skip) S.skip(); };
+  mic.onclick = () => {
+    S.micOff = !S.micOff; paint();
+    if (S.micOff) { if (S.abort) S.abort(); setState('paused'); }
+    else if (S.state === 'paused' && S.handled) listen(S.handled);
+  };
   function stopAll() {
     S.cancelled = true; clearTimeout(S.sayTimer);
     try { S.audio && S.audio.pause(); } catch (e) {}
     try { speechSynthesis.cancel(); } catch (e) {}
     try { S.rec && S.rec.state !== 'inactive' && S.rec.stop(); } catch (e) {}
+    try { S.sr && S.sr.abort(); } catch (e) {}
     if (S.stream) { S.stream.getTracks().forEach(t => t.stop()); S.stream = null; }
   }
   end.onclick = () => { stopAll(); S.handled = null; setTriggerValue('stop', Date.now()); };
@@ -93,8 +109,11 @@ export default function (component) {
     return s;
   }
 
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
   async function listen(myId) {
     if (S.cancelled || myId !== S.handled) return;
+    if (S.micOff) { setState('paused'); return; }
     setState('listening');
     try {
       if (!S.stream) S.stream = await openMic();
@@ -109,21 +128,63 @@ export default function (component) {
     S.rec = rec;
     const chunks = [];
     rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    let spoke = false, voiced = 0, last = performance.now(), noise = 0, n = 0;
+    let spoke = false, voiced = 0, last = performance.now(), noise = 0, n = 0, stopping = false, aborted = false;
+    let said = '', interim = '', recDone = false, srDone = true, sent = false;
     const start = performance.now();
-    rec.onstop = async () => {
+    const text = () => (said + ' ' + interim).replace(/\s+/g, ' ').trim();
+
+    // 1) the browser's own speech recognition: the words arrive while the patient is speaking
+    let sr = null;
+    if (SR && !S.noSR) {
+      sr = S.sr = new SR();
+      sr.lang = data.lang === 'tr' ? 'tr-TR' : 'en-US';
+      sr.continuous = true; sr.interimResults = true; sr.maxAlternatives = 1;
+      sr.onresult = e => {
+        interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) said += ' ' + r[0].transcript; else interim += ' ' + r[0].transcript;
+        }
+        if (text()) { spoke = true; last = performance.now(); heard.textContent = text(); }
+      };
+      sr.onerror = e => { if (/not-allowed|service-not-allowed|network|language-not-supported/.test(e.error)) S.noSR = true; };
+      sr.onend = () => {
+        if (!stopping && !aborted && rec.state === 'recording' && !S.noSR) {  // Chrome ends after a long pause
+          try { sr.start(S.stream.getAudioTracks()[0]); return; } catch (e) { try { sr.start(); return; } catch (e2) {} }
+        }
+        srDone = true; send();
+      };
+      srDone = false;
+      try { sr.start(S.stream.getAudioTracks()[0]); }  // newer Chrome: recognise our (real) microphone
+      catch (e) { try { sr.start(); } catch (e2) { srDone = true; sr = null; } }
+    }
+
+    // 2) send the recognised text; if the browser could not recognise anything, send the recording
+    async function send() {
+      if (sent || !recDone || !srDone) return;
+      sent = true; S.abort = null;
       try { src.disconnect(); } catch (e) {}
       orb.style.setProperty('--lvl', 0);
-      if (S.cancelled || myId !== S.handled) return;
+      if (aborted || S.cancelled || myId !== S.handled) return;
+      const t = text();
+      if (t) { setState('thinking'); setTriggerValue('utterance', { text: t, id: Date.now() }); return; }
       if (!spoke) { listen(myId); return; }
       setState('thinking');
       const type = (rec.mimeType || 'audio/webm').split(';')[0];
       const b64 = await toB64(new Blob(chunks, { type }));
       setTriggerValue('utterance', { b64, mime: type, id: Date.now() });
+    }
+    const finish = () => {
+      if (stopping) return;
+      stopping = true;
+      try { rec.stop(); } catch (e) { recDone = true; }
+      if (sr) { try { sr.stop(); } catch (e) { srDone = true; } setTimeout(() => { srDone = true; send(); }, 1500); }
     };
+    S.abort = () => { aborted = true; finish(); };
+    rec.onstop = () => { recDone = true; send(); };
     rec.start(200);
     const tick = () => {
-      if (rec.state !== 'recording') return;
+      if (rec.state !== 'recording' || stopping) return;
       an.getFloatTimeDomainData(buf);
       let s = 0; for (const v of buf) s += v * v;
       const rms = Math.sqrt(s / buf.length), now = performance.now();
@@ -131,9 +192,9 @@ export default function (component) {
       const thr = Math.min(0.04, Math.max(0.01, noise * 2.5));
       if (rms > thr) { voiced++; last = now; if (voiced > 3) spoke = true; }
       orb.style.setProperty('--lvl', Math.min(1, rms * 10).toFixed(3));
-      if (spoke && now - last > 1300) rec.stop();
-      else if (!spoke && now - start > 20000) rec.stop();
-      else if (now - start > 45000) rec.stop();
+      if (spoke && now - last > 1100) finish();
+      else if (!spoke && now - start > 20000) finish();
+      else if (now - start > 45000) finish();
       else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -181,10 +242,28 @@ _CSS = """
 .end { border: 0; background: #111; color: #fff; border-radius: 999px; padding: .55rem 1.5rem; cursor: pointer;
        font: 500 .88rem 'Inter', -apple-system, 'Segoe UI', sans-serif; }
 .end:hover { background: #333; }
+.row { display: flex; align-items: center; gap: .6rem; }
+.ic { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #E5E7EB; background: #fff; color: #111;
+      display: grid; place-items: center; cursor: pointer; padding: 0; }
+.ic:hover { background: #F3F4F6; }
+.ic svg { width: 19px; height: 19px; }
+.ic .x { display: none; }
+.ic.off { background: #FEE2E2; border-color: #FCA5A5; color: #B91C1C; }
+.ic.off .x { display: inline; }
+.ic.off .w { display: none; }
+.orb.paused { filter: grayscale(1); opacity: .55; }
+.heard { min-height: 1.1em; font-size: .85rem; color: #4B5563; text-align: center; max-width: 520px; }
 """
 
-_HTML = ('<div class="vc"><div class="orb thinking"></div><div class="lbl"></div>'
-         '<button class="end"></button><div class="hint"></div></div>')
+_SPK = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+        'stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path class="w" d="M15.5 8.5a5 5 0 0 1 0 7"/>'
+        '<path class="x" d="M22 9l-6 6M16 9l6 6"/></svg>')
+_MIC = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+        'stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>'
+        '<path class="x" d="M3 3l18 18"/></svg>')
+_HTML = ('<div class="vc"><div class="orb thinking"></div><div class="lbl"></div><div class="heard"></div>'
+         f'<div class="row"><button class="ic spk">{_SPK}</button><button class="end"></button>'
+         f'<button class="ic mic">{_MIC}</button></div><div class="hint"></div></div>')
 
 _voice = st.components.v2.component("semptom_voice", html=_HTML, css=_CSS, js=_VOICE_JS)
 _speaker = st.components.v2.component("semptom_speaker", js=_SPEAKER_JS)

@@ -139,7 +139,7 @@ def test_hidden_thought_is_not_shown_to_patient():
 def _turn(reply, asking="onset", done=False, answer="", **facts):
     base = dict.fromkeys(llm.Facts.model_fields, "")
     base.update(facts)
-    return llm.Turn(thought="t", facts=llm.Facts(**base), hypotheses=[], recall="", asking=asking, answer=answer, reply=reply, done=done)
+    return llm.Turn(thought="t", facts=llm.Facts(**base), hypotheses=[], recall="", asking=asking, answer=answer, reply=reply, spoken="", done=done)
 
 
 ALL_KNOWN = dict.fromkeys(llm.REQUIRED, "x")

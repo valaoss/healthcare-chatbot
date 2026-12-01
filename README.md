@@ -29,10 +29,12 @@ hospital department and home-care advice. Life-threatening symptoms are detected
   own free quota)
 - **Optional NVIDIA backup**: if all Gemini models are out of quota and `NVIDIA_API_KEY` is set,
   the same questions and the JSON triage are answered by NVIDIA's free API (`nemotron-3-ultra`)
-- **Voice chat**: one button starts a hands-free conversation. The assistant speaks with a natural
-  Gemini TTS voice (`gemini-2.5-flash-preview-tts`), then listens; a short silence ends the answer,
-  the recording is transcribed by Gemini and the next question is spoken. If the TTS quota is used
-  up, the best voice of the browser is used instead. Text mode can also read replies aloud.
+- **Voice chat**: one button starts a hands-free conversation. The browser's own speech recognition
+  turns speech into text while the patient talks (live transcript, no waiting); a short silence sends the
+  answer. If the browser cannot recognise speech, the recording is transcribed by Gemini instead. Replies
+  are read with the browser's voice (instant, the same voice all session), in a shorter, more natural
+  spoken wording. Buttons mute the voice or the microphone. If transcription fails, voice chat closes
+  and the chat box returns. Text mode can also read replies aloud.
 - **Doctor report (PDF)**: a clinical-style summary for the doctor — patient data, chief complaint,
   history of present illness, anamnesis, positive / negative findings, assessment, plan and the full
   conversation transcript
