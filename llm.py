@@ -51,7 +51,10 @@ You answer with a JSON object with these fields, in this order:
     character    where exactly it is and what it feels like
     severity     a number 1-10 for pain or discomfort ("n/a" if the complaint is not painful)
     triggers     what makes it better or worse
-    associated   other symptoms that are present or explicitly absent
+    associated   answer to your question about specific accompanying symptoms (name 3-4 symptoms
+                 that matter for THIS complaint and its dangerous causes; never a generic question)
+    discriminator answer to ONE targeted question that best separates the causes you are considering
+                 (e.g. weight loss -> thirst and urination; cough -> blood or weight loss)
     history      chronic diseases and operations
     medications  names of medicines taken regularly or recently
     allergies
@@ -60,6 +63,8 @@ You answer with a JSON object with these fields, in this order:
   digging deeper into something the patient just said.
 - "reply": the message the patient sees, in {language}.
 - "done": true only when every item except triggers and risk is filled, or in an emergency.
+  "associated" and "discriminator" count only after you have ASKED them, even if the patient's
+  first message already mentioned some symptoms.
 
 How to write "reply":
 1. By default "reply" is ONLY the question - one direct, focused sentence. Nothing before it.
@@ -111,7 +116,7 @@ Urgency levels:
 - ROUTINE: book a routine appointment in the coming days/weeks
 - HOME_CARE: self-limiting, can be managed at home with simple measures
 
-Fields (write all free text in {language}, in plain words):
+Fields (write ALL free text, including the department name and condition names, in {language}, in plain words):
 - summary: 2-3 sentences: age, sex, main complaint, duration, severity, relevant history and risks.
 - key_findings: 3-8 short facts the patient reported.
 - negative_findings: important things the patient said they do NOT have (may be empty).
@@ -181,6 +186,7 @@ class Facts(BaseModel):
     severity: str
     triggers: str
     associated: str
+    discriminator: str
     history: str
     medications: str
     allergies: str
@@ -196,13 +202,16 @@ class Turn(BaseModel):
     done: bool
 
 
-REQUIRED = ["age", "sex", "onset", "character", "severity", "associated", "history", "medications", "allergies"]
+REQUIRED = ["onset", "character", "severity", "associated", "discriminator", "age", "sex", "history",
+            "medications", "allergies"]
+MUST_ASK = ["associated", "discriminator"]  # filled only by an answer to a question about them
 # plain, safe questions used when a model's own question is rejected twice
 CANNED = {
     "tr": {"age": "Kaç yaşındasınız?", "sex": "Cinsiyetiniz nedir?", "onset": "Şikâyetiniz ne zaman başladı?",
            "character": "Şikâyetinizi tam olarak nerede ve nasıl hissediyorsunuz?",
            "severity": "Şiddetini 1 ile 10 arasında bir sayıyla söyler misiniz?",
            "associated": "Buna eşlik eden başka bir şikâyetiniz var mı?",
+           "discriminator": "Son zamanlarda vücudunuzda fark ettiğiniz başka bir değişiklik oldu mu?",
            "history": "Bilinen kronik bir hastalığınız var mı?",
            "medications": "Düzenli kullandığınız bir ilaç var mı?",
            "allergies": "Bilinen bir alerjiniz var mı?", "ready": "Değerlendirmeniz hazır."},
@@ -210,6 +219,7 @@ CANNED = {
            "character": "Where exactly do you feel it, and what does it feel like?",
            "severity": "How severe is it on a scale from 1 to 10?",
            "associated": "Do you have any other symptoms along with it?",
+           "discriminator": "Have you noticed any other change in your body recently?",
            "history": "Do you have any chronic illness?",
            "medications": "Do you take any medication regularly?",
            "allergies": "Do you have any known allergies?", "ready": "Your assessment is ready."},
@@ -427,7 +437,7 @@ def _known(messages) -> dict:
 def _merged(turn: Turn, known: dict) -> dict:
     facts = dict(known)
     for key, value in turn.facts.model_dump().items():
-        if value.strip():
+        if value.strip() and key not in MUST_ASK:
             facts.setdefault(key, value.strip())
     return facts
 

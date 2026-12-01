@@ -192,7 +192,7 @@ def test_rejected_twice_falls_back_to_builtin_question(monkeypatch):
     bad = _turn("Kaç yaşındasınız?", asking="age", age="28").model_dump_json()  # asks a known item
     monkeypatch.setattr(llm, "_with_backup", lambda gemini, backup: bad)
     reply, done = llm.chat([{"role": "user", "content": "28 yaşındayım, başım ağrıyor"}], "tr")
-    assert (reply, done) == (llm.CANNED["tr"]["sex"], False)
+    assert (reply, done) == (llm.CANNED["tr"]["onset"], False)
 
 
 def test_early_finish_is_not_accepted(monkeypatch):
@@ -205,3 +205,9 @@ def test_early_finish_is_not_accepted(monkeypatch):
 def test_loose_json_from_backup_models_is_accepted():
     turn = llm._parse_turn('{"reply": "Kaç yaşındasınız?", "asking": "age", "facts": {"severity": 6, "sex": null}}')
     assert turn.reply == "Kaç yaşındasınız?" and turn.facts.severity == "6" and turn.facts.sex == "" and not turn.done
+
+
+def test_accompanying_symptoms_must_be_asked_not_assumed():
+    turn = _turn("x?", associated="kilo kaybı", discriminator="susama", onset="2 ay")
+    facts = llm._merged(turn, {})
+    assert "associated" not in facts and "discriminator" not in facts and facts["onset"] == "2 ay"
