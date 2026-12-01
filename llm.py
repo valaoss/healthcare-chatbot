@@ -119,6 +119,11 @@ Urgency levels:
 - HOME_CARE: self-limiting, can be managed at home with simple measures
 
 Fields (write ALL free text, including the department name and condition names, in {language}, in plain words):
+- chief_complaint: the main complaint and its duration in a few words (e.g. "Headache for 3 days").
+- hpi: a history of present illness written FOR A DOCTOR, 3-6 sentences in standard clinical style and
+  medical terminology: onset, site, character, severity, course, aggravating/relieving factors, associated
+  symptoms and pertinent negatives, then relevant history, medications, allergies and risk factors.
+  Only facts the patient stated.
 - summary: 2-3 sentences: age, sex, main complaint, duration, severity, relevant history and risks.
 - key_findings: 3-8 short facts the patient reported.
 - negative_findings: important things the patient said they do NOT have (may be empty).
@@ -166,6 +171,8 @@ class Test(BaseModel):
 
 
 class Triage(BaseModel):
+    chief_complaint: str
+    hpi: str
     summary: str
     key_findings: list[str]
     negative_findings: list[str]
@@ -649,6 +656,48 @@ def triage(messages, lang: str = "en", fast: bool = False) -> dict:
         raw = _backup_call(provider, [{"role": "user", "content": prompt + "\nReply ONLY with a JSON object "
                            f"that matches this JSON schema (urgency must be one of the enum values):\n{schema}"}],
                            0.1, json_mode=True, timeout=25 if fast else 180)  # the detailed assessment is long
-        return Triage.model_validate(_json_from(raw))
+        data = _json_from(raw)
+        if isinstance(data, dict):  # weaker models sometimes drop the doctor-only fields
+            data.setdefault("chief_complaint", "")
+            data.setdefault("hpi", "")
+        return Triage.model_validate(data)
 
     return _with_backup(gemini, backup).model_dump(mode="json")
+
+
+TTS_MODEL = os.getenv("GEMINI_TTS_MODEL") or _secret("GEMINI_TTS_MODEL") or "gemini-2.5-flash-preview-tts"
+TTS_VOICE = {"tr": "Kore", "en": "Aoede"}
+_TTS_OFF_UNTIL = 0.0  # after a quota error, use the browser voice for a while
+
+
+def speak(text: str, lang: str = "en") -> bytes | None:
+    """Natural-sounding speech for a reply, as WAV bytes (24 kHz mono). Returns None when the speech
+    model is unavailable (e.g. its small free quota is used up); the browser voice is used instead."""
+    global _TTS_OFF_UNTIL
+    text = re.sub(r"[*_#`]", "", text).strip()
+    if not text or time.time() < _TTS_OFF_UNTIL:
+        return None
+    style = ("Sakin, sıcak ve doğal bir doktor gibi, normal hızda söyle: " if lang == "tr"
+             else "Say in a calm, warm and natural voice, like a friendly doctor: ")
+    try:
+        resp = _client().models.generate_content(
+            model=TTS_MODEL, contents=style + text,
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+                speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=TTS_VOICE[lang]))),
+                http_options=types.HttpOptions(timeout=20_000)))
+        pcm = resp.candidates[0].content.parts[0].inline_data.data
+    except Exception as e:
+        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+            _TTS_OFF_UNTIL = time.time() + 600
+        return None
+    import io
+    import wave
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(pcm)
+    return buf.getvalue()

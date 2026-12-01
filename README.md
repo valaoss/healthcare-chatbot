@@ -22,8 +22,13 @@ hospital department and home-care advice. Life-threatening symptoms are detected
   own free quota)
 - **Optional NVIDIA backup**: if all Gemini models are out of quota and `NVIDIA_API_KEY` is set,
   the same questions and the JSON triage are answered by NVIDIA's free API (`nemotron-3-ultra`)
-- **Voice**: answer with the microphone (the recording is transcribed by Gemini) and optionally
-  have the assistant's replies read aloud by the browser
+- **Voice chat**: one button starts a hands-free conversation. The assistant speaks with a natural
+  Gemini TTS voice (`gemini-2.5-flash-preview-tts`), then listens; a short silence ends the answer,
+  the recording is transcribed by Gemini and the next question is spoken. If the TTS quota is used
+  up, the best voice of the browser is used instead. Text mode can also read replies aloud.
+- **Doctor report (PDF)**: a clinical-style summary for the doctor — patient data, chief complaint,
+  history of present illness, anamnesis, positive / negative findings, assessment, plan and the full
+  conversation transcript
 - **Structured interview and differential-style result**: supporting / contradicting findings,
   serious conditions to exclude and tests a doctor may order
 - **Red-flag detection** (chest pain, shortness of breath, loss of consciousness, stroke signs,
@@ -42,7 +47,8 @@ code/
 ├── app.py             # Streamlit user interface
 ├── llm.py             # Gemini client: follow-up chat + JSON triage
 ├── red_flags.py       # Rule-based emergency detection (LLM-independent)
-├── report_export.py   # PDF / TXT export of the result
+├── report_export.py   # PDF / TXT export of the result + doctor report
+├── voice.py           # Browser voice-chat component (play, listen, detect silence)
 ├── i18n.py            # Turkish / English UI texts
 ├── fonts/             # DejaVu fonts (Turkish characters in PDF)
 ├── tests/

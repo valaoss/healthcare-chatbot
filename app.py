@@ -3,19 +3,18 @@
 Run:  streamlit run app.py
 """
 
+import base64
 import html
-import json
 import re
 
 import streamlit as st
-import streamlit.components.v1 as components
-
 import llm
 import red_flags
 import report_export
+import voice
 from i18n import TEXT, URGENCY, flag_names
 
-st.set_page_config(page_title="semptom.", page_icon="🩺", layout="centered", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Semptom", page_icon="🩺", layout="centered", initial_sidebar_state="collapsed")
 
 # ---------------- look & feel: white, quiet, rounded ----------------
 st.markdown("""
@@ -29,8 +28,17 @@ st.markdown("""
 .block-container { max-width: 740px; padding-top: 1.6rem; padding-bottom: 7rem; }
 [data-testid="stBottomBlockContainer"] { max-width: 740px; padding-bottom: 1.4rem; }
 
-.brand { font-size: 1.2rem; font-weight: 600; letter-spacing: -.02em; color: #111; }
-.brand span { color: #2563EB; }
+.st-key-topbar { flex-wrap: nowrap !important; padding-bottom: .4rem; border-bottom: 1px solid #F1F2F4; }
+.st-key-controls { flex-wrap: nowrap !important; }
+.brand { display: flex; align-items: center; gap: .55rem; white-space: nowrap; text-decoration: none; }
+.brand .mk { width: 30px; height: 30px; border-radius: 9px; background: #111; display: grid; place-items: center;
+             box-shadow: 0 1px 2px rgba(0,0,0,.12); flex: none; }
+.brand .wm { font-size: 1.08rem; font-weight: 600; letter-spacing: -.025em; color: #111; line-height: 1; }
+.brand .wm small { display: block; font-size: .66rem; font-weight: 500; letter-spacing: .02em; color: #9CA3AF;
+                   margin-top: .2rem; }
+.st-key-newbtn button { background: #111; color: #fff; border-color: #111; padding: .25rem .85rem; }
+.st-key-newbtn button:hover { background: #333; color: #fff; border-color: #333; }
+.st-key-heroVoice button { background: #fff; border: 1px solid #E5E7EB; padding: .45rem 1.1rem; color: #111; }
 .hero { text-align: center; margin: 17vh 0 1.2rem; }
 .hero h1 { font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif; font-size: clamp(1.9rem, 6vw, 2.6rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.15; color: #111;
            margin: 0 0 .6rem; padding: 0; }
@@ -73,9 +81,26 @@ def reset():
     st.session_state.flags = []        # red-flag categories seen in this session
     st.session_state.ready = False     # bot says it has enough information
     st.session_state.result = None     # final triage dict
+    st.session_state.voice = False     # hands-free voice chat on/off
+    st.session_state.tts = {}          # message index -> base64 WAV of the natural voice
 
 
-if "messages" not in st.session_state:
+def start_voice():
+    st.session_state.voice = True
+    st.session_state.voice_from = len(st.session_state.messages)  # only newer replies are spoken
+    st.session_state.voice_nonce = 0
+
+
+def tts_b64(idx: int, text: str, lang: str):
+    """Natural voice for message idx (made once, cached); None -> the browser voice is used."""
+    cache = st.session_state.setdefault("tts", {})
+    if idx not in cache:
+        wav = llm.speak(text, lang)
+        cache[idx] = base64.b64encode(wav).decode() if wav else None
+    return cache[idx]
+
+
+if "voice" not in st.session_state:
     reset()
 
 
@@ -85,15 +110,24 @@ def rich(text: str) -> str:
 
 
 # ---------------- top bar ----------------
-with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-    st.markdown('<div class="brand">semptom<span>.</span></div>', unsafe_allow_html=True, width="stretch")
-    lang = (st.segmented_control("lang", ["tr", "en"], default="tr", format_func=str.upper,
-                                 label_visibility="collapsed", width="content") or "tr")
-    t = TEXT[lang]
-    st.button("", icon=":material/refresh:", on_click=reset, help=t["new"], width="content")
-    with st.popover("", icon=":material/tune:", width="content"):
-        speak = st.toggle(t["voice_reply"], value=False)
-        st.caption(f"Model: `{llm.LAST_MODEL}`")
+LOGO = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" '
+        'stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2.5-6 4.5 12 3-8 1.5 2H22"/></svg>')
+with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute", key="topbar"):
+    lang = st.session_state.get("lang") or "tr"
+    st.markdown(f'<div class="brand"><div class="mk">{LOGO}</div><div class="wm">Semptom'
+                f'<small>{"ÖN DEĞERLENDİRME" if lang == "tr" else "PRE-ASSESSMENT"}</small></div></div>',
+                unsafe_allow_html=True, width="content")
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", width="content", key="controls"):
+        lang = (st.segmented_control("lang", ["tr", "en"], default="tr", format_func=str.upper, key="lang",
+                                     label_visibility="collapsed", width="content") or "tr")
+        t = TEXT[lang]
+        with st.popover("", icon=":material/tune:", width="content"):
+            speak = st.toggle(t["voice_reply"], value=False)
+            st.caption(f"Model: `{llm.LAST_MODEL}`")
+        if st.session_state.messages and not st.session_state.voice and st.session_state.result is None:
+            st.button("", icon=":material/graphic_eq:", on_click=start_voice, help=t["voice_mode"], key="topVoice")
+        st.button(t["new_short"], icon=":material/add:", on_click=reset, help=t["new"], width="content",
+                  key="newbtn")
 
 if st.session_state.flags:
     st.markdown(f"<div class='alert'><span class='tt'>{html.escape(t['emergency_title'])}</span>"
@@ -164,17 +198,27 @@ def show_result(result, lang):
                 for k, v in details:
                     if v:
                         section(t[k], v)
+        msgs = st.session_state.messages
+        st.download_button(t["doctor_pdf"],
+                           report_export.to_doctor_pdf(result, msgs, llm._known(msgs), lang),
+                           "doctor_report.pdf", "application/pdf", icon=":material/stethoscope:",
+                           type="primary", width="stretch")
         d1, d2 = st.columns(2)
         d1.download_button(t["download_pdf"], report_export.to_pdf(result, lang),
-                           "triage_result.pdf", "application/pdf", use_container_width=True)
+                           "triage_result.pdf", "application/pdf", width="stretch")
         d2.download_button(t["download_txt"], report_export.to_text(result, lang).encode("utf-8"),
-                           "triage_result.txt", "text/plain", use_container_width=True)
+                           "triage_result.txt", "text/plain", width="stretch")
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        st.button(t["new"], icon=":material/add:", on_click=reset, key="newAfter")
 
 
 # ---------------- hero or chat history ----------------
 if not st.session_state.messages:
     st.markdown(f"<div class='hero'><h1>{html.escape(t['hero'])}</h1><p>{html.escape(t['hero_sub'])}</p></div>",
                 unsafe_allow_html=True)
+    if not st.session_state.voice:
+        with st.container(horizontal=True, horizontal_alignment="center"):
+            st.button(t["voice_mode"], icon=":material/graphic_eq:", on_click=start_voice, key="heroVoice")
 else:
     st.markdown("".join(
         f"<div class='row {'u' if m['role'] == 'user' else 'a'}'><div class='bub'>{rich(m['content'])}</div></div>"
@@ -214,30 +258,64 @@ def handle(prompt):
     st.session_state.say = msgs[-1]["content"]  # read aloud after the rerun (if enabled)
 
 
-# the chat box has a small microphone button: the user can type or record an answer
-if sent := st.chat_input(t["input"], accept_audio=True, disabled=st.session_state.result is not None):
-    text = (sent.text or "").strip()
-    if not text and sent.audio is not None:
-        try:
-            with st.spinner(t["transcribing"]):
-                text = llm.transcribe(sent.audio.getvalue(), lang, sent.audio.type or "audio/wav")
-            if not text:
-                st.session_state.error = t["voice_empty"]
-        except llm.MissingKeyError:
-            st.session_state.error = t["no_key"]
-        except Exception:
-            st.session_state.error = t["voice_error"]
-    if text:
-        handle(text)
-    st.rerun()
+def voice_to_text(audio: bytes, mime: str) -> str:
+    try:
+        with st.spinner(t["transcribing"]):
+            text = llm.transcribe(audio, lang, mime)
+        if not text:
+            st.session_state.error = t["voice_empty"]
+        return text
+    except llm.MissingKeyError:
+        st.session_state.error = t["no_key"]
+    except Exception:
+        st.session_state.error = t["voice_error"]
+    return ""
 
-# read the newest assistant message aloud with the browser's built-in speech synthesis
-if (say := st.session_state.pop("say", None)) and speak:
-    components.html(
-        "<script>const u = new SpeechSynthesisUtterance(" + json.dumps(say.replace("*", "")) + ");"
-        f"u.lang = '{'tr-TR' if lang == 'tr' else 'en-US'}';"
-        "const s = (window.parent.speechSynthesis || window.speechSynthesis); s.cancel(); s.speak(u);</script>",
-        height=0)
+
+if st.session_state.voice and st.session_state.result is None:
+    # hands-free voice chat: speak the newest reply, listen, send, repeat (like a phone call)
+    st.markdown("<style>.block-container { padding-bottom: 15rem; }</style>", unsafe_allow_html=True)
+    msgs = st.session_state.messages
+    idx = len(msgs) - 1
+    if idx >= st.session_state.voice_from and msgs[idx]["role"] == "assistant":
+        text = msgs[idx]["content"].replace("**", "")
+        audio = tts_b64(idx, text, lang)
+    elif not msgs:
+        idx, text = -1, t["v_greet"]
+        audio = tts_b64(-1 if lang == "tr" else -2, text, lang)
+    else:
+        text, audio = "", None
+    res = voice.loop({
+        "id": f"{idx}-{st.session_state.voice_nonce}", "text": text, "audio": audio, "lang": lang,
+        "final": bool(st.session_state.ready) and idx >= st.session_state.voice_from,
+        "labels": {"listening": t["v_listening"], "thinking": t["v_thinking"], "speaking": t["v_speaking"],
+                   "end": t["v_end"], "hint": t["v_hint"], "mic": t["v_mic"]}})
+    if res.stop:
+        st.session_state.voice = False
+        st.rerun()
+    if (u := res.utterance) and u.get("b64"):
+        said = voice_to_text(base64.b64decode(u["b64"]), u.get("mime") or "audio/webm")
+        if said:
+            handle(said)
+            st.session_state.pop("say", None)
+        else:
+            st.session_state.voice_nonce += 1  # nothing understood: listen again
+        st.rerun()
+else:
+    # the chat box has a small microphone button: the user can type or record an answer
+    if sent := st.chat_input(t["input"], accept_audio=True, disabled=st.session_state.result is not None):
+        text = (sent.text or "").strip()
+        if not text and sent.audio is not None:
+            text = voice_to_text(sent.audio.getvalue(), sent.audio.type or "audio/wav")
+        if text:
+            handle(text)
+        st.rerun()
+
+# text mode with "read answers aloud": the newest reply in the natural voice
+if (say := st.session_state.pop("say", None)) and speak and not st.session_state.voice:
+    i = len(st.session_state.messages) - 1
+    voice.play({"id": f"say-{i}", "text": say.replace("*", ""), "audio": tts_b64(i, say.replace("*", ""), lang),
+                "lang": lang})
 
 if err := st.session_state.pop("error", None):
     st.error(err)
