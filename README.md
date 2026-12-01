@@ -32,9 +32,9 @@ hospital department and home-care advice. Life-threatening symptoms are detected
 - **Voice chat**: one button starts a hands-free conversation. The browser's own speech recognition
   turns speech into text while the patient talks (live transcript, no waiting); a short silence sends the
   answer. If the browser cannot recognise speech, the recording is transcribed by Gemini instead. Replies
-  are read with a natural neural voice (Microsoft Edge read-aloud voices via `edge-tts`: free, no key,
-  about one second per reply, the same voice all session), in a shorter, more natural spoken wording;
-  the browser's own voice is the fallback. Buttons mute the voice or the microphone. If transcription fails, voice chat closes
+  are read with Gemini's natural voice, in a shorter, more natural spoken wording; when its small free
+  quota is used up, a neural Microsoft Edge voice (`edge-tts`, free, no key) takes over, and the
+  browser's own voice is the last fallback. Buttons mute the voice or the microphone. If transcription fails, voice chat closes
   and the chat box returns. Text mode can also read replies aloud.
 - **Doctor report (PDF)**: a clinical-style summary for the doctor — patient data, chief complaint,
   history of present illness, anamnesis, positive / negative findings, assessment, plan and the full

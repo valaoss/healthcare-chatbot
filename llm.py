@@ -778,8 +778,8 @@ def speak(text: str, lang: str = "en") -> bytes | None:
     text = re.sub(r"[*_#`]", "", text).strip()
     if not text or time.time() < _TTS_OFF_UNTIL:
         return None
-    style = ("Sakin, sıcak ve doğal bir doktor gibi, normal hızda söyle: " if lang == "tr"
-             else "Say in a calm, warm and natural voice, like a friendly doctor: ")
+    style = ("Sıcak ve doğal bir doktor gibi, akıcı ve biraz hızlı söyle: " if lang == "tr"
+             else "Say in a warm, natural voice, like a friendly doctor, fluently and a little briskly: ")
     try:
         resp = _client().models.generate_content(
             model=TTS_MODEL, contents=style + text,
