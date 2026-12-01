@@ -39,7 +39,7 @@ st.markdown("""
 .st-key-controls { flex-wrap: nowrap !important; }
 .brand { display: flex; align-items: center; gap: .55rem; white-space: nowrap; text-decoration: none; }
 .brand .mk { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
-             box-shadow: 0 1px 2px rgba(0,0,0,.12); flex: none; }
+             flex: none; }
 .brand .wm { font-size: 1.08rem; font-weight: 600; letter-spacing: -.025em; color: #111; line-height: 1; }
 .brand .wm small { display: block; font-size: .66rem; font-weight: 500; letter-spacing: .02em; color: #9CA3AF;
                    margin-top: .2rem; }
@@ -100,6 +100,22 @@ st.markdown("""
 @keyframes grow { from { width: 0; } }
 .hist { border-bottom: 1px solid #F1F2F4; padding: .5rem 0; font-size: .9rem; }
 .hist small { color: #9CA3AF; }
+
+/* phones: everything fits the width, and the message box sits above the "Hosted with Streamlit" badge
+   that Streamlit Cloud pins to the bottom-right corner (it covered the send button) */
+@media (max-width: 640px) {
+  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1rem; padding-bottom: 9rem; }
+  [data-testid="stBottomBlockContainer"] { padding-left: .9rem; padding-right: .9rem;
+                                           padding-bottom: calc(4.2rem + env(safe-area-inset-bottom)); }
+  .st-key-controls { gap: .35rem !important; }
+  .st-key-newbtn button { padding: .25rem .6rem; }
+  .st-key-newbtn button [data-testid="stMarkdownContainer"] { display: none; }
+  .brand .wm { font-size: 1rem; }
+  .hero { margin-top: 6vh; }
+  .hero p { font-size: .92rem; }
+  .bub { max-width: 88%; }
+  .hyp .it { grid-template-columns: minmax(0, 7.5rem) 1fr 3.2rem; gap: .5rem; }
+}
 </style>
 """, unsafe_allow_html=True)
 
